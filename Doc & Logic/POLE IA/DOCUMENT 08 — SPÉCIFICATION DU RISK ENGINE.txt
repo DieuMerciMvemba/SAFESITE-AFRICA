@@ -1,0 +1,1461 @@
+﻿DOCUMENT 08 — SPÉCIFICATION DU RISK ENGINE
+Version : 1.0
+Statut : Spécification fonctionnelle et technique
+Composant : Risk Engine & Decision Engine
+________________
+
+
+1. OBJECTIF DU RISK ENGINE
+Le Risk Engine est responsable de l'évaluation finale du danger détecté par SafeSite.
+Il reçoit un ou plusieurs incidents candidats provenant du moteur de règles HSE et calcule un :
+RISK SCORE
+0 ─────────────────────────── 100
+
+
+Ce score permet ensuite de déterminer :
+INFO
+MEDIUM
+HIGH
+CRITICAL
+
+
+Le Risk Engine décide également :
+* si une alerte doit être déclenchée ;
+* quel type d'alerte doit être envoyé ;
+* si le superviseur doit être notifié ;
+* si une image doit être enregistrée ;
+* si une analyse complémentaire est nécessaire.
+________________
+
+
+2. POSITION DANS L'ARCHITECTURE SAFESITE
+Le pipeline complet devient :
+IMAGE
+  │
+  ▼
+┌─────────────────────┐
+│  AI DETECTION       │
+│                     │
+│ YOLO                │
+│ CLIP / Scene Model  │
+└──────────┬──────────┘
+           │
+           ▼
+     OBSERVATIONS
+           │
+           ▼
+┌─────────────────────┐
+│  HSE RULE ENGINE    │
+│                     │
+│ Détection → Incident│
+└──────────┬──────────┘
+           │
+           ▼
+   INCIDENT CANDIDATE
+           │
+           ▼
+┌─────────────────────┐
+│    RISK ENGINE      │
+│                     │
+│ Analyse du danger   │
+│ Score 0–100         │
+└──────────┬──────────┘
+           │
+           ▼
+      RISK LEVEL
+           │
+           ▼
+        ACTION
+
+
+________________
+
+
+3. PRINCIPE FONDAMENTAL
+Le Risk Engine ne doit pas simplement utiliser la confiance du modèle IA.
+Exemple :
+YOLO CONFIDENCE = 95 %
+
+
+Cela ne signifie pas automatiquement :
+RISK = 95
+
+
+La confiance IA signifie :
+« Le système est relativement sûr d'avoir détecté cet objet ou cette situation. »
+Le risque signifie :
+« Cette situation peut avoir quelles conséquences pour la sécurité ? »
+Ces deux notions doivent rester séparées.
+________________
+
+
+4. EXEMPLE
+Une personne sans casque peut être détectée avec :
+CONFIDENCE = 95 %
+
+
+Mais le niveau de risque dépend du contexte.
+Situation A
+Personne
++
+Pas de casque
++
+Zone administrative
+
+
+Résultat possible :
+RISK SCORE = 20
+LEVEL = INFO
+
+
+Situation B
+Personne
++
+Pas de casque
++
+Zone de construction
++
+Travaux en cours
+
+
+Résultat possible :
+RISK SCORE = 70
+LEVEL = HIGH
+
+
+Situation C
+Personne
++
+Pas de casque
++
+Travail sous une charge suspendue
+
+
+Résultat possible :
+RISK SCORE = 95
+LEVEL = CRITICAL
+
+
+La détection est la même.
+Le contexte change complètement la décision.
+________________
+
+
+5. DONNÉES D'ENTRÉE
+Le Risk Engine reçoit un objet standardisé.
+Exemple :
+{
+  "incident_id": "INC_001",
+
+
+  "incident_type": "MISSING_HELMET",
+
+
+  "base_risk": 60,
+
+
+  "confidence": 0.88,
+
+
+  "zone": {
+    "id": "CONSTRUCTION_A",
+    "risk_level": "HIGH"
+  },
+
+
+  "subject": {
+    "id": "PERSON_01"
+  },
+
+
+  "context": {
+    "working": true,
+    "near_vehicle": false,
+    "near_fire": false,
+    "working_at_height": false
+  },
+
+
+  "temporal": {
+    "confirmed_frames": 5,
+    "duration_seconds": 8
+  }
+}
+
+
+________________
+
+
+6. FACTEURS UTILISÉS POUR LE CALCUL
+Le score final peut être influencé par plusieurs facteurs.
+BASE RISK
++
+ZONE RISK
++
+HAZARD PROXIMITY
++
+ACTIVITY RISK
++
+TEMPORAL PERSISTENCE
++
+MULTIPLE HAZARDS
++
+CONFIRMATION QUALITY
++
+LOCAL RULE MODIFIER
+=
+FINAL RISK SCORE
+
+
+Le score final doit toujours être limité entre :
+0 ≤ RISK SCORE ≤ 100
+
+
+________________
+
+
+7. BASE RISK
+Chaque type d'incident possède un niveau de risque initial.
+Exemple :
+Incident
+	Base Risk
+	Observation simple
+	10
+	EPI mineur absent
+	30
+	Gilet absent
+	50
+	Casque absent
+	60
+	Entrée zone interdite
+	70
+	Travail dangereux en hauteur
+	80
+	Feu ou fumée
+	90
+	Personne proche d'un feu
+	95
+	Exemple :
+MISSING_HELMET
+BASE RISK = 60
+
+
+Le Risk Engine commence donc avec :
+SCORE = 60
+
+
+________________
+
+
+8. FACTEUR ZONE
+Chaque zone possède un niveau de risque.
+Exemple :
+OFFICE
+RISK MODIFIER = +0
+
+
+GENERAL WORK AREA
+RISK MODIFIER = +5
+
+
+CONSTRUCTION AREA
+RISK MODIFIER = +15
+
+
+MACHINE AREA
+RISK MODIFIER = +20
+
+
+CRITICAL AREA
+RISK MODIFIER = +30
+
+
+Exemple :
+MISSING_HELMET
+Base Risk = 60
+
+
+Construction Area
+Zone Modifier = +15
+
+
+TOTAL = 75
+
+
+________________
+
+
+9. FACTEUR ACTIVITÉ
+Le danger peut augmenter selon l'activité observée.
+Exemples :
+Activité
+	Modificateur
+	Personne immobile
+	+0
+	Marche
+	+5
+	Travail manuel
+	+10
+	Utilisation machine
+	+20
+	Travail en hauteur
+	+25
+	Travail à proximité d'un véhicule
+	+20
+	Exemple :
+MISSING_HELMET = 60
+
+
+Construction Area = +15
+
+
+Worker operating machine = +20
+
+
+TOTAL = 95
+
+
+________________
+
+
+10. FACTEUR PROXIMITÉ
+La proximité entre une personne et un danger peut augmenter le score.
+Exemple :
+PERSON
+        1m
+         │
+         ▼
+       FIRE
+
+
+Configuration possible :
+Distance estimée
+	Modificateur
+	Plus de 10 m
+	+0
+	5–10 m
+	+10
+	2–5 m
+	+20
+	Moins de 2 m
+	+30
+	Exemple :
+FIRE = 90
+
+
+Person within 2m = +10
+
+
+TOTAL = 100
+
+
+Le score est plafonné à :
+100
+
+
+________________
+
+
+11. FACTEUR DE PERSISTANCE TEMPORELLE
+Une situation qui dure peut devenir plus importante.
+Exemple :
+Personne sans casque
+
+
+détectée pendant :
+1 seconde
+
+
+n'a pas nécessairement la même importance que :
+Personne sans casque
+pendant 5 minutes
+
+
+Proposition :
+Durée
+	Modificateur
+	Moins de 5 secondes
+	+0
+	5–30 secondes
+	+5
+	30–120 secondes
+	+10
+	Plus de 120 secondes
+	+15
+	Exemple :
+Base Risk = 60
+
+
+Zone = +15
+
+
+Incident persistant = +10
+
+
+TOTAL = 85
+
+
+________________
+
+
+12. QUALITÉ DE CONFIRMATION
+La confiance IA ne doit pas augmenter directement le danger.
+Elle doit plutôt influencer la fiabilité de la décision.
+Exemple :
+CONFIDENCE = 0.95
+
+
+et :
+CONFIRMED FRAMES = 5
+
+
+Le système possède alors une bonne confirmation.
+Mais si :
+CONFIDENCE = 0.52
+
+
+et :
+CONFIRMED FRAMES = 1
+
+
+le système doit éviter une alerte trop agressive.
+On recommande donc une logique :
+HIGH RISK
++
+LOW CONFIRMATION
+=
+VERIFY / MEDIUM CONFIDENCE
+
+
+plutôt qu'une augmentation artificielle du score de danger.
+________________
+
+
+13. MULTIPLE HAZARDS
+Plusieurs dangers présents simultanément doivent être pris en compte.
+Exemple :
+PERSON
++
+NO HELMET
++
+NEAR VEHICLE
+
+
+Le système détecte :
+Incident 1
+MISSING_HELMET
+Base Risk = 60
+
+
+et :
+Context
+NEAR_VEHICLE
+Modifier = +20
+
+
+Résultat :
+FINAL SCORE = 80
+
+
+Autre exemple :
+PERSON
++
+NO HELMET
++
+WORKING AT HEIGHT
+
+
+Résultat possible :
+Base Risk = 60
+
+
+Height Activity = +25
+
+
+Zone Modifier = +15
+
+
+TOTAL = 100
+
+
+________________
+
+
+14. RÈGLES D'AGGRAVATION
+Certaines combinaisons doivent avoir des règles spécifiques.
+Exemple :
+NO_HELMET
++
+WORKING_AT_HEIGHT
+
+
+peut déclencher :
+SPECIAL MODIFIER = +20
+
+
+Configuration :
+{
+  "condition": {
+    "all": [
+      "MISSING_HELMET",
+      "WORKING_AT_HEIGHT"
+    ]
+  },
+
+
+  "modifier": 20
+}
+
+
+Autres combinaisons possibles :
+PERSON + FIRE
+
+
+PERSON + MOVING_VEHICLE
+
+
+NO_HARNESS + HEIGHT
+
+
+PERSON_ON_GROUND + HIGH_RISK_ZONE
+
+
+________________
+
+
+15. FORMULE RECOMMANDÉE POUR LE MVP
+Pour la première version de SafeSite, nous recommandons une formule simple et explicable.
+FINAL SCORE =
+BASE RISK
++
+ZONE MODIFIER
++
+ACTIVITY MODIFIER
++
+PROXIMITY MODIFIER
++
+TEMPORAL MODIFIER
++
+MULTI-HAZARD MODIFIER
++
+LOCAL MODIFIER
+
+
+Puis :
+FINAL SCORE = MIN(100, FINAL SCORE)
+
+
+Exemple :
+MISSING_HELMET
+
+
+Base Risk              = 60
+Construction Zone      = +15
+Working Activity       = +10
+Persistent 30 seconds  = +5
+
+
+──────────────────────────
+TOTAL                  = 90
+
+
+Résultat :
+RISK SCORE = 90
+LEVEL = CRITICAL
+
+
+________________
+
+
+16. NIVEAUX DE RISQUE
+SafeSite utilise quatre niveaux.
+0 ─────────────────────────────────── 100
+
+
+INFO        MEDIUM        HIGH       CRITICAL
+
+
+0────24─────49────────────74────────100
+
+
+Définition :
+Score
+	Niveau
+	0–24
+	INFO
+	25–49
+	MEDIUM
+	50–74
+	HIGH
+	75–100
+	CRITICAL
+	________________
+
+
+17. NIVEAU INFO
+SCORE = 0–24
+
+
+Situation détectée mais ne nécessitant pas d'intervention immédiate.
+Exemples :
+* observation inhabituelle ;
+* objet détecté dans une zone non critique ;
+* situation à surveiller ;
+* incident non encore confirmé.
+Action :
+LOG ONLY
+
+
+Le système :
+* enregistre l'événement ;
+* conserve éventuellement une image ;
+* ne déclenche pas d'alarme immédiate.
+________________
+
+
+18. NIVEAU MEDIUM
+SCORE = 25–49
+
+
+Situation nécessitant une attention.
+Exemples :
+* EPI potentiellement absent ;
+* comportement inhabituel ;
+* obstacle dans une zone de passage ;
+* situation nécessitant confirmation.
+Action :
+LOCAL NOTIFICATION
++
+EVENT LOG
+
+
+Le système peut :
+* enregistrer l'image ;
+* afficher une notification ;
+* attendre une confirmation supplémentaire.
+________________
+
+
+19. NIVEAU HIGH
+SCORE = 50–74
+
+
+Situation présentant un risque réel.
+Exemples :
+* absence de casque confirmée ;
+* entrée dans une zone interdite ;
+* personne proche d'un véhicule ;
+* comportement dangereux confirmé.
+Action :
+LOCAL ALERT
++
+VIBRATION
++
+NOTIFICATION SUPERVISOR
++
+SAVE IMAGE
+
+
+________________
+
+
+20. NIVEAU CRITICAL
+SCORE = 75–100
+
+
+Danger immédiat ou potentiellement grave.
+Exemples :
+* feu détecté avec personnes à proximité ;
+* travail dangereux en hauteur ;
+* absence de harnais confirmée ;
+* personne dans une zone critique ;
+* plusieurs dangers simultanés.
+Action :
+SOUND ALERT
++
+STRONG VIBRATION
++
+IMMEDIATE SUPERVISOR ALERT
++
+SAVE IMAGE
++
+SAVE CONTEXT
++
+GPS IF AVAILABLE
+
+
+________________
+
+
+21. MATRICE D'ACTIONS
+Niveau
+	Score
+	Log
+	Image
+	Vibration
+	Son
+	Superviseur
+	INFO
+	0–24
+	Oui
+	Optionnel
+	Non
+	Non
+	Non
+	MEDIUM
+	25–49
+	Oui
+	Oui
+	Léger
+	Non
+	Optionnel
+	HIGH
+	50–74
+	Oui
+	Oui
+	Oui
+	Optionnel
+	Oui
+	CRITICAL
+	75–100
+	Oui
+	Oui
+	Fort
+	Oui
+	Immédiat
+	________________
+
+
+22. GESTION DE LA CONFIANCE
+Le système doit distinguer :
+RISK SCORE
+
+
+et :
+DECISION CONFIDENCE
+
+
+Exemple :
+{
+  "risk_score": 85,
+  "risk_level": "CRITICAL",
+
+
+  "decision_confidence": 0.92
+}
+
+
+Un résultat possible :
+Risk Score = 90
+
+
+mais :
+Decision Confidence = 0.55
+
+
+Dans ce cas, SafeSite peut appliquer :
+VERIFY BEFORE ESCALATION
+
+
+ou demander une confirmation supplémentaire.
+________________
+
+
+23. FORMULE DE DECISION CONFIDENCE
+Pour le MVP, une logique simple peut être utilisée.
+DECISION CONFIDENCE =
+MODEL CONFIDENCE
++
+TEMPORAL CONFIRMATION
++
+MULTI-MODEL AGREEMENT
+
+
+Exemple :
+YOLO confidence = HIGH
+
+
+CLIP agreement = HIGH
+
+
+Confirmed frames = 5
+
+
+──────────────────────
+
+
+DECISION CONFIDENCE = HIGH
+
+
+________________
+
+
+24. LOGIQUE DE VÉRIFICATION
+Certaines situations doivent passer par une phase de vérification.
+INCIDENT
+   │
+   ▼
+RISK SCORE
+   │
+   ▼
+DECISION CONFIDENCE
+   │
+   ├── HIGH CONFIDENCE
+   │       │
+   │       ▼
+   │   TRIGGER ALERT
+   │
+   └── LOW CONFIDENCE
+           │
+           ▼
+       RECHECK
+           │
+           ▼
+       NEW FRAME
+
+
+________________
+
+
+25. ESCALADE AUTOMATIQUE
+Un incident peut augmenter de niveau avec le temps.
+Exemple :
+00:00
+
+
+Person without helmet
+
+
+Score = 45
+MEDIUM
+
+
+Après 30 secondes :
+00:30
+
+
+Still without helmet
+
+
+Score = 60
+HIGH
+
+
+Après 2 minutes :
+02:00
+
+
+Still without helmet
+
+
+Score = 75
+CRITICAL
+
+
+Le Risk Engine doit donc pouvoir gérer :
+RISK ESCALATION
+
+
+________________
+
+
+26. DÉSESCALADE
+Le risque peut également diminuer.
+Exemple :
+NO HELMET
+
+
+devient :
+HELMET DETECTED
+
+
+Le système peut appliquer :
+SAFE CONFIRMATION
+
+
+Exemple :
+5 SAFE FRAMES
+
+
+Résultat :
+INCIDENT RESOLVED
+
+
+L'historique reste conservé.
+________________
+
+
+27. CYCLE DE VIE D'UN RISQUE
+DETECTED
+    │
+    ▼
+POTENTIAL
+    │
+    ▼
+CONFIRMED
+    │
+    ▼
+ACTIVE
+    │
+    ├───────────────┐
+    │               │
+    ▼               ▼
+ESCALATED       RESOLVED
+
+
+Statuts recommandés :
+POTENTIAL
+CONFIRMED
+ACTIVE
+ESCALATED
+RESOLVED
+CLOSED
+
+
+________________
+
+
+28. INCIDENT CRITIQUE IMMÉDIAT
+Certains incidents peuvent contourner une partie du calcul.
+Exemple :
+FIRE
+
+
+avec une confiance élevée.
+La règle peut définir :
+{
+  "immediate_critical": true,
+  "minimum_confidence": 0.90
+}
+
+
+Résultat :
+RISK SCORE = 100
+
+
+LEVEL = CRITICAL
+
+
+Cette logique doit être réservée aux événements réellement critiques.
+________________
+
+
+29. STRUCTURE DE CONFIGURATION DU RISK ENGINE
+Fichier proposé :
+risk_config.json
+
+
+Exemple :
+{
+  "levels": {
+    "INFO": {
+      "min": 0,
+      "max": 24
+    },
+
+
+    "MEDIUM": {
+      "min": 25,
+      "max": 49
+    },
+
+
+    "HIGH": {
+      "min": 50,
+      "max": 74
+    },
+
+
+    "CRITICAL": {
+      "min": 75,
+      "max": 100
+    }
+  },
+
+
+  "zone_modifiers": {
+    "OFFICE": 0,
+    "GENERAL_AREA": 5,
+    "CONSTRUCTION": 15,
+    "MACHINE_AREA": 20,
+    "CRITICAL_AREA": 30
+  }
+}
+
+
+________________
+
+
+30. CONFIGURATION DES ACTIONS
+{
+  "actions": {
+
+
+    "INFO": {
+      "log": true,
+      "save_image": false,
+      "vibration": false,
+      "sound": false,
+      "notify_supervisor": false
+    },
+
+
+    "MEDIUM": {
+      "log": true,
+      "save_image": true,
+      "vibration": true,
+      "sound": false,
+      "notify_supervisor": false
+    },
+
+
+    "HIGH": {
+      "log": true,
+      "save_image": true,
+      "vibration": true,
+      "sound": false,
+      "notify_supervisor": true
+    },
+
+
+    "CRITICAL": {
+      "log": true,
+      "save_image": true,
+      "vibration": true,
+      "sound": true,
+      "notify_supervisor": true,
+      "include_gps": true
+    }
+  }
+}
+
+
+________________
+
+
+31. PSEUDO-CODE DU RISK ENGINE
+def calculate_risk(incident, context):
+
+
+    score = incident.base_risk
+
+
+    score += get_zone_modifier(context.zone)
+
+
+    score += get_activity_modifier(
+        context.activity
+    )
+
+
+    score += get_proximity_modifier(
+        context.proximity
+    )
+
+
+    score += get_temporal_modifier(
+        incident.duration
+    )
+
+
+    score += get_multi_hazard_modifier(
+        incident,
+        context
+    )
+
+
+    score += get_local_modifier(
+        incident,
+        context.site
+    )
+
+
+    score = min(score, 100)
+
+
+    level = get_risk_level(score)
+
+
+    confidence = calculate_decision_confidence(
+        incident,
+        context
+    )
+
+
+    return {
+        "risk_score": score,
+        "risk_level": level,
+        "decision_confidence": confidence
+    }
+
+
+________________
+
+
+32. EXEMPLE COMPLET — TRAVAILLEUR SANS CASQUE
+Étape 1 — Détection
+YOLO
+
+
+PERSON = 0.95
+
+
+HELMET = NOT DETECTED
+
+
+________________
+
+
+Étape 2 — Rule Engine
+ZONE = CONSTRUCTION
+
+
+HELMET REQUIRED = TRUE
+
+
+NO HELMET ASSOCIATED = TRUE
+
+
+Résultat :
+INCIDENT
+
+
+MISSING_HELMET
+
+
+BASE RISK = 60
+
+
+________________
+
+
+Étape 3 — Risk Engine
+BASE RISK
+
+
+60
+
+
+CONSTRUCTION ZONE
+
+
++15
+
+
+WORKING
+
+
++10
+
+
+CONFIRMED FOR 30 SECONDS
+
+
++5
+
+
+Calcul :
+60
++15
++10
++5
+
+
+────
+
+
+90
+
+
+Résultat :
+{
+  "incident_type": "MISSING_HELMET",
+
+
+  "risk_score": 90,
+
+
+  "risk_level": "CRITICAL",
+
+
+  "decision_confidence": 0.91
+}
+
+
+________________
+
+
+33. EXEMPLE — FEU À PROXIMITÉ D'UNE PERSONNE
+Observations :
+FIRE DETECTED
+
+
+PERSON DETECTED
+
+
+PERSON NEAR FIRE
+
+
+Calcul :
+FIRE BASE RISK = 90
+
+
+PERSON NEAR FIRE = +10
+
+
+───────────────
+
+
+FINAL SCORE = 100
+
+
+Résultat :
+LEVEL = CRITICAL
+
+
+Actions :
+ALERTE SONORE
+
+
+VIBRATION
+
+
+NOTIFICATION SUPERVISEUR
+
+
+IMAGE
+
+
+GPS SI DISPONIBLE
+
+
+________________
+
+
+34. FORMAT FINAL D'UN RISK EVENT
+Le résultat final transmis au système d'alerte :
+{
+  "event_id": "RISK_001",
+
+
+  "timestamp": "2026-08-31T10:20:00Z",
+
+
+  "incident": {
+    "type": "MISSING_HELMET",
+    "rule_id": "PPE_001"
+  },
+
+
+  "risk": {
+    "score": 90,
+    "level": "CRITICAL",
+    "decision_confidence": 0.91
+  },
+
+
+  "context": {
+    "site_id": "SITE_001",
+    "zone": "CONSTRUCTION_A",
+    "activity": "WORKING"
+  },
+
+
+  "actions": [
+    "VIBRATION",
+    "SOUND",
+    "SAVE_IMAGE",
+    "NOTIFY_SUPERVISOR"
+  ]
+}
+
+
+________________
+
+
+35. JOURNALISATION
+Chaque calcul doit être enregistré afin de pouvoir expliquer une décision.
+Exemple :
+{
+  "risk_event_id": "RISK_001",
+
+
+  "base_risk": 60,
+
+
+  "modifiers": {
+    "zone": 15,
+    "activity": 10,
+    "temporal": 5
+  },
+
+
+  "final_score": 90,
+
+
+  "level": "CRITICAL",
+
+
+  "timestamp": "2026-08-31T10:20:00Z"
+}
+
+
+Cela permet de répondre à la question :
+Pourquoi SafeSite a donné un score de 90 ?
+Réponse :
+60 → risque initial
+
+
++15 → zone de construction
+
+
++10 → travail actif
+
+
++5 → situation persistante
+
+
+= 90
+
+
+________________
+
+
+36. PRINCIPES DE CONCEPTION
+Le Risk Engine SafeSite doit être :
+Explicable
+Chaque score doit pouvoir être justifié.
+Configurable
+Les seuils doivent pouvoir être adaptés selon le site.
+Local
+Le calcul principal doit fonctionner sans Internet.
+Indépendant des modèles
+Changer YOLO ou le modèle de compréhension de scène ne doit pas obliger à modifier toute la logique HSE.
+Progressif
+Un risque peut :
+APPARAÎTRE
+↓
+ÊTRE CONFIRMÉ
+↓
+AUGMENTER
+↓
+ÊTRE RÉSOLU
+
+
+________________
+
+
+37. ARCHITECTURE FINALE
+                   IMAGE
+                      │
+                      ▼
+              ┌───────────────┐
+              │   YOLO        │
+              │   DETECTION   │
+              └───────┬───────┘
+                      │
+                      ▼
+                OBSERVATIONS
+                      │
+                      ▼
+              ┌───────────────┐
+              │ CLIP / SCENE  │
+              │   ANALYSIS    │
+              └───────┬───────┘
+                      │
+                      ▼
+                 CONTEXT
+                      │
+                      ▼
+              ┌───────────────┐
+              │ RULE ENGINE   │
+              └───────┬───────┘
+                      │
+                      ▼
+             INCIDENT CANDIDATE
+                      │
+                      ▼
+              ┌───────────────┐
+              │  RISK ENGINE  │
+              │               │
+              │ Score 0–100   │
+              └───────┬───────┘
+                      │
+                      ▼
+        ┌─────────────┼─────────────┐
+        │             │             │
+       INFO         MEDIUM       HIGH
+                                      │
+                                      ▼
+                                  CRITICAL
+                                      │
+                                      ▼
+                                ALERT ENGINE
+
+
+________________
+
+
+38. CONCLUSION
+Le Risk Engine est le composant qui transforme :
+UNE DÉTECTION
+
+
+en :
+UNE DÉCISION DE SÉCURITÉ
+
+
+La logique finale de SafeSite est donc :
+IMAGE
+   ↓
+IA
+   ↓
+OBSERVATIONS
+   ↓
+RÈGLES HSE
+   ↓
+INCIDENT
+   ↓
+RISK ENGINE
+   ↓
+SCORE 0–100
+   ↓
+INFO / MEDIUM / HIGH / CRITICAL
+   ↓
+ACTION
+
+
+Le principe essentiel est :
+L'IA détecte ce qui est présent.
+Le Rule Engine détermine si cela constitue un incident.
+Le Risk Engine détermine la gravité de cet incident.
+L'Alert Engine décide comment réagir.
+________________
+
+
+39. PROCHAINE ÉTAPE
+DOCUMENT 09 — Alert Engine & Gestion des incidents
+Le prochain document définira :
+* les types d'alertes ;
+* la logique vibration et alarme sonore ;
+* la notification du superviseur ;
+* l'envoi de l'image ;
+* l'ajout des informations GPS ;
+* l'anti-spam et la déduplication des alertes ;
+* l'escalade automatique ;
+* le cycle de vie complet d'un incident.
+Architecture finale :
+IMAGE
+  ↓
+AI ENGINE
+  ↓
+RULE ENGINE
+  ↓
+RISK ENGINE
+  ↓
+ALERT ENGINE
+  ↓
+┌──────────────┬──────────────┬─────────────────┐
+│              │              │                 │
+▼              ▼              ▼                 ▼
+VIBRATION      SON       SUPERVISEUR        DATABASE

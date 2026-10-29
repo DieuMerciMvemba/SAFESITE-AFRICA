@@ -1,0 +1,1320 @@
+﻿DOCUMENT 06 — ARCHITECTURE DU PIPELINE IA
+Version : 1.0
+Statut : Spécification technique du pipeline d'intelligence artificielle
+Dépendances
+* Document 01 — Définition des cas d'usage IA
+* Document 02 — Taxonomie des risques HSE
+* Document 03 — Spécification des détections
+* Document 04 — Stratégie Dataset
+* Document 05 — Spécification des modèles IA offline
+________________
+
+
+1. OBJECTIF DU DOCUMENT
+Ce document définit le parcours complet d'une donnée visuelle dans SafeSite.
+Le pipeline doit transformer une image brute en une décision exploitable :
+IMAGE
+  ↓
+DÉTECTION
+  ↓
+ANALYSE
+  ↓
+RÈGLES HSE
+  ↓
+SCORE DE RISQUE
+  ↓
+INCIDENT
+  ↓
+ALERTE
+
+
+Le système doit être conçu selon le principe :
+OFFLINE FIRST
+LOCAL DECISION
+EVENT-DRIVEN ANALYSIS
+CLOUD OPTIONAL
+
+
+L'objectif est que l'absence d'Internet ne bloque jamais la détection ni l'alerte principale.
+________________
+
+
+2. VUE GÉNÉRALE DU PIPELINE
+L'architecture complète est la suivante :
+┌─────────────────────────┐
+│ XIAO ESP32-S3 SENSE     │
+│                         │
+│ Camera + PIR            │
+└────────────┬────────────┘
+             │
+             │ Image
+             ▼
+┌─────────────────────────┐
+│ INGESTION SERVICE       │
+│ Raspberry Pi / Flask    │
+└────────────┬────────────┘
+             │
+             ▼
+┌─────────────────────────┐
+│ PREPROCESSING           │
+│                         │
+│ - Validation            │
+│ - Resize                │
+│ - Quality Check         │
+└────────────┬────────────┘
+             │
+             ▼
+┌─────────────────────────┐
+│ YOLO DETECTOR           │
+│                         │
+│ person                  │
+│ helmet                  │
+│ safety_vest             │
+│ fire                    │
+│ smoke                   │
+│ vehicle                 │
+│ ladder                  │
+│ scaffold                │
+└────────────┬────────────┘
+             │
+             ▼
+┌─────────────────────────┐
+│ OBSERVATION ENGINE      │
+│                         │
+│ Association             │
+│ Proximity               │
+│ Temporal confirmation   │
+└────────────┬────────────┘
+             │
+             ▼
+       CAS AMBIGU ?
+         │      │
+        NON    OUI
+         │      │
+         │      ▼
+         │  ┌──────────────┐
+         │  │ SCENE MODEL  │
+         │  │ CLIP / Other │
+         │  └──────┬───────┘
+         │         │
+         └────┬────┘
+              ▼
+┌─────────────────────────┐
+│ LOCAL RULE ENGINE       │
+│                         │
+│ HSE Rules               │
+│ Zone Rules              │
+│ PPE Rules               │
+└────────────┬────────────┘
+             │
+             ▼
+┌─────────────────────────┐
+│ RISK ENGINE             │
+│                         │
+│ Score 0 → 100           │
+│ Severity                │
+│ Confidence              │
+└────────────┬────────────┘
+             │
+             ▼
+┌─────────────────────────┐
+│ INCIDENT ENGINE         │
+│                         │
+│ Incident JSON           │
+│ Deduplication           │
+│ Persistence             │
+└────────────┬────────────┘
+             │
+             ▼
+      ┌───────────────┐
+      │ ALERT MANAGER │
+      └───────┬───────┘
+              │
+      ┌───────┼────────────┐
+      ▼       ▼            ▼
+    SOUND   VIBRATION   SUPERVISOR
+
+
+________________
+
+
+3. ÉTAPE 1 — ACQUISITION DE L'ÉVÉNEMENT
+Le pipeline ne doit pas obligatoirement analyser les images en permanence.
+Le système peut fonctionner selon une logique événementielle.
+Exemple :
+PIR détecte un mouvement
+        ↓
+Réveil du XIAO ESP32-S3 Sense
+        ↓
+Capture image
+        ↓
+Transmission au Raspberry Pi
+        ↓
+Début du pipeline IA
+
+
+Le PIR permet donc de réduire :
+* la consommation énergétique ;
+* le nombre d'images inutiles ;
+* la charge du Raspberry Pi.
+Deux modes sont prévus.
+Mode A — Event Driven
+NO MOVEMENT
+↓
+DEEP SLEEP
+
+
+MOVEMENT DETECTED
+↓
+WAKE UP
+↓
+CAPTURE
+↓
+ANALYSIS
+
+
+Mode B — Continuous Monitoring
+Pour les zones critiques :
+CAMERA
+↓
+FRAME CAPTURE
+↓
+ANALYSIS LOOP
+
+
+Ce mode peut être utilisé pour :
+* zone de machines ;
+* zone à haut risque ;
+* travaux en hauteur ;
+* surveillance temporaire d'une situation dangereuse.
+________________
+
+
+4. ÉTAPE 2 — RÉCEPTION DE L'IMAGE
+Le Raspberry Pi reçoit l'image depuis le dispositif de capture.
+Le service d'ingestion doit enregistrer les informations associées :
+{
+  "image_id": "IMG_20260831_001",
+  "device_id": "SAFE-001",
+  "timestamp": "2026-08-31T10:15:32Z",
+  "source": "xiao_esp32_s3",
+  "gps": null,
+  "trigger": "pir"
+}
+
+
+Les données GPS sont optionnelles.
+Le système doit continuer à fonctionner si :
+GPS = NOT_AVAILABLE
+
+
+________________
+
+
+5. ÉTAPE 3 — VALIDATION ET PREPROCESSING
+Avant l'inférence, l'image passe par un module de contrôle.
+Pipeline :
+IMAGE RECEIVED
+       ↓
+FILE VALID ?
+       ↓
+IMAGE DECODABLE ?
+       ↓
+QUALITY CHECK
+       ↓
+RESIZE
+       ↓
+MODEL INPUT
+
+
+Les contrôles possibles sont :
+* image corrompue ;
+* résolution insuffisante ;
+* image trop sombre ;
+* image trop floue ;
+* erreur de transmission.
+Exemple :
+{
+  "status": "REJECTED",
+  "reason": "IMAGE_TOO_BLURRY"
+}
+
+
+Une image rejetée ne doit pas produire un faux incident HSE.
+________________
+
+
+6. ÉTAPE 4 — DÉTECTION PRIMAIRE
+YOLO constitue la première couche d'intelligence visuelle.
+Entrée :
+IMAGE
+
+
+Sortie :
+{
+  "detections": [
+    {
+      "class": "person",
+      "confidence": 0.94,
+      "bbox": [120, 80, 220, 430]
+    },
+    {
+      "class": "helmet",
+      "confidence": 0.87,
+      "bbox": [155, 85, 70, 55]
+    }
+  ]
+}
+
+
+Le détecteur ne produit pas directement un incident.
+Il produit des :
+OBSERVATIONS
+
+
+La séparation est fondamentale :
+YOLO
+=
+VOIT
+
+
+alors que :
+RISK ENGINE
+=
+DÉCIDE
+
+
+________________
+
+
+7. ÉTAPE 5 — NORMALISATION DES DÉTECTIONS
+Les résultats de tous les modèles doivent être convertis dans un format commun.
+Exemple :
+{
+  "observation_id": "OBS_001",
+  "source_model": "YOLO",
+  "object": "person",
+  "confidence": 0.94,
+  "bbox": {
+    "x": 120,
+    "y": 80,
+    "width": 220,
+    "height": 430
+  }
+}
+
+
+Cela permettra plus tard d'intégrer d'autres modèles sans modifier le Risk Engine.
+________________
+
+
+8. ÉTAPE 6 — ASSOCIATION DES OBJETS
+Détecter plusieurs objets ne suffit pas.
+Le système doit comprendre leurs relations.
+Exemple :
+IMAGE
+
+
+PERSON A       HELMET A
+
+
+PERSON B       HELMET B
+
+
+Le système doit déterminer :
+HELMET A → PERSON A
+HELMET B → PERSON B
+
+
+et non simplement :
+2 PERSONS
+2 HELMETS
+
+
+L'association peut être basée sur :
+* position ;
+* distance spatiale ;
+* chevauchement ;
+* zone relative.
+________________
+
+
+9. EXEMPLE — DÉTECTION DU CASQUE
+YOLO retourne :
+PERSON A
+PERSON B
+HELMET
+
+
+L'Observation Engine analyse :
+PERSON A → HELMET ASSOCIATED
+PERSON B → NO HELMET ASSOCIATED
+
+
+Le résultat devient :
+{
+  "subject_id": "PERSON_B",
+  "observation": "HELMET_NOT_ASSOCIATED",
+  "confidence": 0.89
+}
+
+
+Le système n'a toujours pas décidé qu'il y a un incident.
+Il transmet une observation au moteur de règles.
+________________
+
+
+10. ÉTAPE 7 — ANALYSE SPATIALE
+Certaines situations dépendent de la position relative des objets.
+Exemple :
+PERSON
++
+VEHICLE
+
+
+L'analyse calcule une relation :
+PERSON ↔ VEHICLE
+
+
+Résultat possible :
+{
+  "relation": "PROXIMITY",
+  "subject_a": "PERSON_01",
+  "subject_b": "VEHICLE_01",
+  "distance_score": 0.82
+}
+
+
+Le Risk Engine pourra ensuite déterminer si cette proximité représente un danger.
+Autres relations possibles :
+PERSON_NEAR_FIRE
+PERSON_NEAR_HOLE
+PERSON_ON_LADDER
+PERSON_NEAR_MACHINE
+
+
+________________
+
+
+11. ÉTAPE 8 — ANALYSE TEMPORELLE
+Une seule image peut être trompeuse.
+Le pipeline doit pouvoir conserver temporairement les observations.
+Exemple :
+FRAME 01
+Person without helmet ?
+
+
+FRAME 02
+Person without helmet ?
+
+
+FRAME 03
+Person without helmet ?
+
+
+Après confirmation :
+CONFIRMED
+
+
+Exemple de logique :
+OBSERVATION
++
+CONFIRMATION_FRAMES ≥ 3
++
+AVERAGE_CONFIDENCE ≥ 0.75
+=
+CONFIRMED OBSERVATION
+
+
+Cela permet de réduire les fausses alertes.
+________________
+
+
+12. TRACKING DES SUJETS
+Chaque personne détectée peut recevoir temporairement un identifiant.
+PERSON_01
+PERSON_02
+PERSON_03
+
+
+Le tracking permet de suivre une même personne pendant plusieurs images.
+Exemple :
+PERSON_01
+FRAME 001 → helmet absent
+
+
+PERSON_01
+FRAME 002 → helmet absent
+
+
+PERSON_01
+FRAME 003 → helmet absent
+
+
+Le système peut alors augmenter le niveau de confiance.
+________________
+
+
+13. ÉTAPE 9 — DÉTERMINATION D'UN CAS SIMPLE OU COMPLEXE
+Après YOLO et l'analyse spatiale, le pipeline pose la question :
+LES OBSERVATIONS SONT-ELLES SUFFISANTES ?
+
+
+Cas simple
+PERSON
++
+NO HELMET
++
+HELMET REQUIRED
+
+
+→ Les règles locales suffisent.
+Cas complexe
+PERSON
++
+LADDER
++
+SCAFFOLD
+
+
+Question :
+La personne est-elle réellement en train de travailler en hauteur ?
+Dans ce cas :
+SCENE ANALYSIS REQUIRED
+
+
+________________
+
+
+14. ÉTAPE 10 — ANALYSE DE SCÈNE
+L'analyse de scène est déclenchée uniquement lorsque nécessaire.
+Entrée :
+IMAGE
++
+YOLO OBSERVATIONS
+
+
+Le modèle peut comparer la scène avec des descriptions.
+Exemple :
+"un travailleur utilise une échelle"
+
+
+"un travailleur travaille en hauteur"
+
+
+"une échelle est présente mais non utilisée"
+
+
+"un travailleur se trouve dans une situation dangereuse"
+
+
+Sortie :
+{
+  "scene_candidates": [
+    {
+      "label": "WORKING_AT_HEIGHT",
+      "score": 0.81
+    },
+    {
+      "label": "LADDER_PRESENT",
+      "score": 0.94
+    }
+  ]
+}
+
+
+Le résultat reste une observation supplémentaire.
+________________
+
+
+15. DÉCLENCHEMENT CONDITIONNEL DE L'ANALYSE DE SCÈNE
+CLIP ou le modèle secondaire ne doit pas analyser toutes les images.
+Logique :
+YOLO RESULT
+      ↓
+CASE COMPLEXITY CHECK
+      ↓
+┌───────────────┐
+│ SIMPLE ?      │
+└───────┬───────┘
+        │
+   YES  │  NO
+        │
+        ▼
+      RULES   SCENE MODEL
+
+
+Exemples de déclenchement :
+PERSON + LADDER
+
+
+PERSON + SCAFFOLD
+
+
+PERSON + HOLE
+
+
+PERSON ON GROUND
+
+
+UNUSUAL OBJECT COMBINATION
+
+
+________________
+
+
+16. ÉTAPE 11 — MOTEUR DE RÈGLES HSE
+Le moteur de règles reçoit les observations.
+Exemple :
+{
+  "subject": "PERSON_01",
+  "observations": [
+    "PERSON_DETECTED",
+    "HELMET_NOT_ASSOCIATED"
+  ],
+  "context": {
+    "zone": "CONSTRUCTION_AREA"
+  }
+}
+
+
+Il consulte les règles locales.
+Exemple :
+{
+  "rule_id": "PPE_001",
+  "condition": {
+    "zone": "CONSTRUCTION_AREA",
+    "helmet_required": true
+  },
+  "incident": "MISSING_HELMET"
+}
+
+
+Résultat :
+RULE MATCHED
+↓
+POTENTIAL INCIDENT
+
+
+________________
+
+
+17. PRINCIPE DES RÈGLES LOCALES
+Les règles doivent être séparées du code.
+Le système ne doit pas contenir :
+if person_without_helmet:
+    risk = 80
+
+
+directement dans chaque module.
+Il doit utiliser une logique configurable :
+LOCAL_RULES.JSON
+
+
+Exemple :
+{
+  "incident": "MISSING_HELMET",
+  "conditions": [
+    "PERSON_PRESENT",
+    "HELMET_NOT_ASSOCIATED",
+    "HELMET_REQUIRED"
+  ],
+  "base_risk": 60
+}
+
+
+Cela permet de modifier les règles selon :
+* le site ;
+* le type de chantier ;
+* les exigences HSE ;
+* les réglementations applicables.
+________________
+
+
+18. ÉTAPE 12 — GÉNÉRATION D'UN CANDIDAT INCIDENT
+Lorsqu'une règle correspond, le système crée un incident potentiel.
+Exemple :
+{
+  "incident_id": "TEMP_001",
+  "incident_type": "MISSING_HELMET",
+  "subject_id": "PERSON_01",
+  "status": "PENDING_RISK_EVALUATION",
+  "evidence": [
+    "YOLO_PERSON",
+    "HELMET_NOT_ASSOCIATED",
+    "PPE_001"
+  ]
+}
+
+
+À cette étape :
+INCIDENT POTENTIEL
+≠
+ALERTE
+
+
+Il doit encore être évalué.
+________________
+
+
+19. ÉTAPE 13 — RISK ENGINE
+Le Risk Engine reçoit le candidat incident.
+Entrées possibles :
+INCIDENT TYPE
++
+MODEL CONFIDENCE
++
+TEMPORAL CONFIRMATION
++
+ZONE
++
+PROXIMITY
++
+RULE SEVERITY
++
+SCENE CONTEXT
+
+
+Exemple :
+MISSING HELMET
+Base Risk              +50
+
+
+Construction Zone      +15
+
+
+Confirmed 3 frames     +10
+
+
+High confidence        +10
+
+
+---------------------------
+TOTAL                  85
+
+
+Résultat :
+{
+  "risk_score": 85,
+  "risk_level": "HIGH"
+}
+
+
+________________
+
+
+20. NIVEAUX DE RISQUE
+La première proposition de classification est :
+Score
+	Niveau
+	Action
+	0 – 29
+	INFO
+	Enregistrer
+	30 – 59
+	LOW
+	Enregistrer + suivi
+	60 – 79
+	HIGH
+	Alerte locale
+	80 – 100
+	CRITICAL
+	Alerte renforcée
+	Cette matrice sera détaillée dans le document consacré au Risk Engine.
+________________
+
+
+21. ÉTAPE 14 — VALIDATION DE L'INCIDENT
+Avant de déclencher une alerte, le système vérifie :
+INCIDENT ALREADY ACTIVE ?
+
+
+Exemple :
+PERSON_01
+MISSING_HELMET
+
+
+FRAME 01 → Incident
+FRAME 02 → Même incident
+FRAME 03 → Même incident
+
+
+Le système ne doit pas envoyer :
+3 ALERTS
+
+
+Il doit maintenir :
+1 ACTIVE INCIDENT
+
+
+Le module Incident Engine doit gérer :
+* création ;
+* mise à jour ;
+* confirmation ;
+* fermeture ;
+* expiration ;
+* déduplication.
+________________
+
+
+22. ÉTAPE 15 — STOCKAGE LOCAL
+Chaque incident confirmé est stocké localement.
+Exemple :
+{
+  "incident_id": "INC_20260831_001",
+  "type": "MISSING_HELMET",
+  "risk_score": 85,
+  "risk_level": "HIGH",
+  "timestamp": "2026-08-31T10:15:45Z",
+  "device_id": "SAFE-001",
+  "subject_id": "PERSON_01",
+  "image_reference": "evidence/INC_001.jpg",
+  "status": "ACTIVE",
+  "sync_status": "PENDING"
+}
+
+
+Le stockage local permet :
+OFFLINE OPERATION
++
+AUDIT
++
+SYNCHRONISATION FUTURE
+
+
+________________
+
+
+23. ÉTAPE 16 — ALERT MANAGER
+Le gestionnaire d'alertes reçoit :
+INCIDENT
++
+RISK LEVEL
++
+CONTEXT
+
+
+Il choisit la réponse adaptée.
+INFO
+LOG ONLY
+
+
+LOW
+LOG
++
+LOCAL NOTIFICATION
+
+
+HIGH
+LOG
++
+SOUND ALERT
++
+VIBRATION
++
+SUPERVISOR NOTIFICATION
+
+
+CRITICAL
+SOUND
++
+VIBRATION
++
+SUPERVISOR NOTIFICATION
++
+IMAGE EVIDENCE
++
+GPS IF AVAILABLE
+
+
+________________
+
+
+24. STRUCTURE D'UNE ALERTE
+Exemple :
+{
+  "alert_id": "ALT_20260831_001",
+  "incident_id": "INC_20260831_001",
+  "type": "MISSING_HELMET",
+  "risk_level": "HIGH",
+  "risk_score": 85,
+  "timestamp": "2026-08-31T10:15:45Z",
+  "actions": [
+    "SOUND",
+    "VIBRATION",
+    "SUPERVISOR_NOTIFICATION"
+  ]
+}
+
+
+________________
+
+
+25. PIPELINE COMPLET — CAS SIMPLE
+Exemple : travailleur sans casque.
+PIR
+ ↓
+IMAGE CAPTURE
+ ↓
+FLASK RECEIVES IMAGE
+ ↓
+PREPROCESSING
+ ↓
+YOLO
+ ↓
+PERSON DETECTED
+ ↓
+HELMET NOT DETECTED
+ ↓
+OBJECT ASSOCIATION
+ ↓
+TEMPORAL CONFIRMATION
+ ↓
+LOCAL HSE RULE
+ ↓
+MISSING_HELMET
+ ↓
+RISK ENGINE
+ ↓
+SCORE = 75
+ ↓
+HIGH
+ ↓
+ALERT
+
+
+Aucune connexion Internet n'est nécessaire.
+________________
+
+
+26. PIPELINE COMPLET — CAS COMPLEXE
+Exemple : travail potentiellement dangereux en hauteur.
+IMAGE
+ ↓
+YOLO
+ ↓
+PERSON + LADDER + SCAFFOLD
+ ↓
+SPATIAL ANALYSIS
+ ↓
+POTENTIAL WORK AT HEIGHT
+ ↓
+TEMPORAL ANALYSIS
+ ↓
+SCENE ANALYSIS
+ ↓
+WORKING_AT_HEIGHT = 0.87
+ ↓
+LOCAL HSE RULES
+ ↓
+CHECK HARNESS
+ ↓
+RISK ENGINE
+ ↓
+SCORE
+ ↓
+INCIDENT
+ ↓
+ALERT
+
+
+________________
+
+
+27. PIPELINE — CAS AVEC GEMINI
+Gemini ne doit intervenir que si :
+LOCAL ANALYSIS
+=
+INSUFFICIENT
+
+
+Exemple :
+YOLO
+↓
+PERSON + UNKNOWN SITUATION
+↓
+SCENE MODEL
+↓
+CONFIDENCE = LOW
+↓
+INTERNET AVAILABLE ?
+       │
+   YES │ NO
+       │
+       ▼
+     GEMINI    LOCAL DECISION
+       │
+       ▼
+ADDITIONAL CONTEXT
+       │
+       ▼
+RISK ENGINE
+
+
+Gemini fournit :
+* contexte ;
+* description de la situation ;
+* risques possibles ;
+* recommandations.
+Mais :
+GEMINI
+≠
+FINAL SAFETY AUTHORITY
+
+
+La décision principale reste contrôlée par les règles et le Risk Engine.
+________________
+
+
+28. GESTION DES ERREURS
+Le pipeline doit gérer les échecs sans bloquer le système.
+Exemples :
+IMAGE TRANSMISSION FAILED
+
+
+→ nouvelle tentative ou journalisation.
+YOLO INFERENCE FAILED
+
+
+→ erreur enregistrée.
+SCENE MODEL UNAVAILABLE
+
+
+→ continuer avec les règles locales.
+INTERNET UNAVAILABLE
+
+
+→ Gemini ignoré.
+Principe :
+OPTIONAL MODULE FAILURE
+≠
+SYSTEM FAILURE
+
+
+________________
+
+
+29. MACHINE À ÉTATS D'UN INCIDENT
+Chaque incident suit un cycle de vie.
+DETECTED
+   ↓
+PENDING
+   ↓
+CONFIRMED
+   ↓
+ACTIVE
+   ↓
+RESOLVED
+
+
+Cas alternatif :
+PENDING
+   ↓
+FALSE_POSITIVE
+
+
+Cette architecture permet plus tard d'améliorer le système grâce aux incidents validés ou rejetés.
+________________
+
+
+30. APPRENTISSAGE CONTINU
+SafeSite peut utiliser les incidents réels pour améliorer progressivement ses modèles.
+Exemple :
+INCIDENT DETECTED
+        ↓
+SUPERVISOR REVIEW
+        ↓
+TRUE INCIDENT ?
+     │          │
+    YES         NO
+     │          │
+     ▼          ▼
+TRAIN DATA    HARD NEGATIVE
+     │          │
+     └────┬─────┘
+          ▼
+FUTURE DATASET VERSION
+
+
+Cette logique permet de créer une boucle d'amélioration :
+DEPLOY
+  ↓
+OBSERVE
+  ↓
+COLLECT ERRORS
+  ↓
+ANNOTATE
+  ↓
+RETRAIN
+  ↓
+TEST
+  ↓
+DEPLOY NEW MODEL
+
+
+________________
+
+
+31. SÉPARATION DES RESPONSABILITÉS
+Le pipeline doit être découpé en modules indépendants.
+01 acquisition/
+02 ingestion/
+03 preprocessing/
+04 detection/
+05 tracking/
+06 scene_analysis/
+07 rules/
+08 risk_engine/
+09 incidents/
+10 alerts/
+11 storage/
+12 sync/
+
+
+Chaque module possède une responsabilité précise.
+Exemple :
+detection/
+
+
+ne doit pas gérer les notifications.
+alerts/
+
+
+ne doit pas décider si une personne porte un casque.
+risk_engine/
+
+
+ne doit pas exécuter directement YOLO.
+Cette séparation facilite :
+* les tests ;
+* la maintenance ;
+* l'évolution ;
+* le remplacement d'un modèle ;
+* le déploiement.
+________________
+
+
+32. INTERFACE INTERNE RECOMMANDÉE
+Tous les modules doivent communiquer avec des structures standardisées.
+Exemple :
+IMAGE
+    ↓
+DetectionResult
+    ↓
+ObservationSet
+    ↓
+ContextResult
+    ↓
+RuleMatch
+    ↓
+RiskAssessment
+    ↓
+Incident
+    ↓
+Alert
+
+
+Cela permet de remplacer un composant sans modifier toute l'architecture.
+Exemple :
+YOLOv8n
+
+
+peut être remplacé plus tard par :
+YOLO11n
+
+
+sans modifier :
+RULE ENGINE
+RISK ENGINE
+ALERT MANAGER
+
+
+________________
+
+
+33. ARCHITECTURE LOGIQUE FINALE
+┌──────────────────────────────┐
+│        ACQUISITION           │
+│                              │
+│ PIR → CAMERA → IMAGE         │
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│         INGESTION            │
+│                              │
+│ Receive / Validate / Store   │
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│         PERCEPTION           │
+│                              │
+│ YOLO                         │
+│ Object Detection             │
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│      OBSERVATION ENGINE      │
+│                              │
+│ Association                  │
+│ Spatial Analysis             │
+│ Temporal Analysis            │
+│ Tracking                     │
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│       CONTEXT ANALYSIS       │
+│                              │
+│ CLIP / Specialized Model     │
+│ Only if necessary            │
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│       LOCAL RULE ENGINE      │
+│                              │
+│ HSE Rules                    │
+│ Site Rules                   │
+│ Zone Rules                   │
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│         RISK ENGINE          │
+│                              │
+│ Score                        │
+│ Severity                     │
+│ Confidence                   │
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│       INCIDENT ENGINE        │
+│                              │
+│ Create / Update / Close      │
+│ Deduplication                │
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│        ALERT MANAGER         │
+│                              │
+│ Sound                        │
+│ Vibration                    │
+│ Notification                 │
+│ Evidence                     │
+└──────────────────────────────┘
+
+
+________________
+
+
+34. RÈGLE FONDAMENTALE DU PIPELINE
+La logique de SafeSite doit respecter la séparation suivante :
+CAMERA
+    ↓
+CAPTURE
+
+
+YOLO
+    ↓
+VOIT LES OBJETS
+
+
+OBSERVATION ENGINE
+    ↓
+COMPREND LES RELATIONS
+
+
+SCENE ANALYSIS
+    ↓
+APPORTE DU CONTEXTE
+
+
+RULE ENGINE
+    ↓
+APPLIQUE LES EXIGENCES HSE
+
+
+RISK ENGINE
+    ↓
+ÉVALUE LE DANGER
+
+
+INCIDENT ENGINE
+    ↓
+GÈRE L'ÉVÉNEMENT
+
+
+ALERT MANAGER
+    ↓
+INFORME LES UTILISATEURS
+
+
+Aucun module ne doit remplacer le rôle d'un autre.
+________________
+
+
+35. RÉSULTAT ATTENDU
+À la fin du pipeline, chaque image analysée doit produire l'un des résultats suivants :
+Aucun problème
+{
+  "status": "SAFE",
+  "risk_score": 0
+}
+
+
+Observation à surveiller
+{
+  "status": "MONITORING",
+  "observation": "POSSIBLE_HAZARD",
+  "risk_score": 35
+}
+
+
+Incident confirmé
+{
+  "status": "INCIDENT",
+  "incident": "MISSING_HELMET",
+  "risk_score": 75,
+  "risk_level": "HIGH",
+  "alert": true
+}
+
+
+________________
+
+
+36. PROCHAINE ÉTAPE
+DOCUMENT 07 — SPÉCIFICATION DU MOTEUR DE RÈGLES HSE
+Le prochain document devra définir précisément :
+1. La structure de local_rules.json ;
+2. Les conditions d'une règle ;
+3. Les zones ;
+4. Les EPI obligatoires ;
+5. Les relations entre objets ;
+6. Les exceptions ;
+7. Les règles de confirmation ;
+8. Les actions recommandées.
+La suite logique du projet devient :
+DOCUMENT 01
+CAS D'USAGE
+        ↓
+DOCUMENT 02
+TAXONOMIE DES RISQUES
+        ↓
+DOCUMENT 03
+SPÉCIFICATION DES DÉTECTIONS
+        ↓
+DOCUMENT 04
+STRATÉGIE DATASET
+        ↓
+DOCUMENT 05
+MODÈLES IA OFFLINE
+        ↓
+DOCUMENT 06
+PIPELINE IA
+        ↓
+DOCUMENT 07
+RÈGLES HSE
+        ↓
+DOCUMENT 08
+RISK ENGINE
+        ↓
+DOCUMENT 09
+SPÉCIFICATION DES ALERTES

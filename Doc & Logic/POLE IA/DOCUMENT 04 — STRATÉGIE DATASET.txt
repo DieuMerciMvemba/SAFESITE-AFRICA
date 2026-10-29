@@ -1,0 +1,996 @@
+﻿DOCUMENT 04 — STRATÉGIE DATASET
+Version : 1.0
+Statut : Document de conception des données IA
+Dépendances :
+* Document 01 — Définition des cas d'usage IA
+* Document 02 — Taxonomie des risques HSE
+* Document 03 — Spécification des détections IA
+Objet : Définir les sources de données, les classes, les méthodes de collecte, d'annotation, de contrôle qualité et de préparation des datasets nécessaires à l'entraînement et à la validation des modèles IA de SafeSite.
+________________
+
+
+1. OBJECTIF DU DOCUMENT
+L'objectif de cette stratégie est de répondre à cinq questions :
+1. Quelles données sont nécessaires pour entraîner SafeSite ?
+2. Quels datasets publics peuvent être utilisés comme point de départ ?
+3. Quelles données devons-nous collecter nous-mêmes sur le terrain ?
+4. Comment annoter ces données de manière cohérente ?
+5. Comment construire un dataset final compatible avec les modèles offline ?
+Le principe général est le suivant :
+DATASETS PUBLICS
+        +
+DONNÉES SAFESITE TERRAIN
+        +
+ANNOTATIONS STANDARDISÉES
+        ↓
+NETTOYAGE & CONTRÔLE QUALITÉ
+        ↓
+DATASET SAFESITE
+        ↓
+TRAIN / VALIDATION / TEST
+        ↓
+ENTRAÎNEMENT IA
+        ↓
+OPTIMISATION OFFLINE
+
+
+________________
+
+
+2. PRINCIPE GÉNÉRAL DE LA STRATÉGIE
+SafeSite ne doit pas dépendre exclusivement d'un dataset public.
+Les datasets publics permettent :
+* de démarrer rapidement ;
+* de disposer d'un volume initial d'images ;
+* d'obtenir des exemples variés ;
+* d'entraîner un premier modèle ;
+* de construire un prototype fonctionnel.
+Mais ils présentent des limites :
+* environnement différent du terrain réel ;
+* types de casques différents ;
+* uniformes différents ;
+* conditions de luminosité différentes ;
+* qualité d'image différente ;
+* angles de caméra différents ;
+* contexte de chantier différent.
+Le dataset final devra donc évoluer progressivement vers :
+SAFE SITE DATASET
+=
+PUBLIC DATA
++
+FIELD DATA
++
+HARD NEGATIVES
++
+REAL INCIDENT SCENARIOS
+
+
+________________
+
+
+3. LES QUATRE SOURCES DE DONNÉES
+SOURCE A — DATASETS PUBLICS
+Utilisés pour :
+* pré-entraînement ;
+* prototype ;
+* tests initiaux ;
+* exploration des classes.
+Familles recherchées :
+PPE / EPI
+FIRE
+SMOKE
+CONSTRUCTION SITE
+VEHICLES
+MACHINES
+FALL DETECTION
+WORK AT HEIGHT
+HOLES / EXCAVATIONS
+
+
+________________
+
+
+SOURCE B — DONNÉES TERRAIN SAFESITE
+Ce sont les images et vidéos collectées dans les environnements réels ciblés par SafeSite.
+Ces données sont particulièrement importantes car elles doivent refléter :
+* les vrais chantiers ;
+* les vrais travailleurs ;
+* les EPI réellement utilisés ;
+* les conditions météo ;
+* la poussière ;
+* les zones sombres ;
+* les environnements urbains et industriels ;
+* les angles de prise de vue du dispositif SafeSite.
+La collecte terrain doit inclure des situations normales et dangereuses.
+Exemple :
+TRAVAILLEUR AVEC CASQUE
+TRAVAILLEUR SANS CASQUE
+TRAVAILLEUR AVEC GILET
+TRAVAILLEUR SANS GILET
+
+
+Les deux types d'exemples sont nécessaires.
+________________
+
+
+SOURCE C — DONNÉES CONTRÔLÉES
+Certaines situations dangereuses sont rares ou difficiles à capturer naturellement.
+Nous pouvons donc créer des scènes contrôlées.
+Exemple :
+SCÉNARIO 01
+Travailleur avec tous les EPI
+
+
+SCÉNARIO 02
+Même travailleur sans casque
+
+
+SCÉNARIO 03
+Travailleur sans gilet
+
+
+SCÉNARIO 04
+Travailleur avec casque mal positionné
+
+
+Cette approche permet de créer des données équilibrées.
+________________
+
+
+SOURCE D — HARD NEGATIVES
+Les hard negatives sont des images qui ressemblent à une situation dangereuse, mais qui ne doivent pas produire d'incident.
+Ils sont essentiels pour réduire les fausses alertes.
+Exemples :
+Objet jaune ressemblant à un casque
+        ≠
+Casque
+
+
+Fumée de poussière
+        ≠
+Fumée d'incendie
+
+
+Personne couchée volontairement
+        ≠
+Personne accidentée
+
+
+Échelle posée au sol
+        ≠
+Travail en hauteur
+
+
+Feu de soudure contrôlé
+        ≠
+Incendie
+
+
+________________
+
+
+4. STRUCTURE DES DATASETS PAR FAMILLE
+4.1 Dataset PPE
+Classes de base
+person
+helmet
+safety_vest
+gloves
+safety_boots
+harness
+
+
+Ces classes représentent les objets visibles.
+Les incidents ne doivent pas nécessairement être annotés comme objets.
+Exemple :
+Nous ne créons pas obligatoirement une classe :
+no_helmet
+
+
+La logique est plutôt :
+PERSON
++
+TÊTE VISIBLE
++
+HELMET NON DÉTECTÉ
++
+HELMET REQUIRED
+=
+MISSING_HELMET
+
+
+Cette séparation est importante entre :
+DÉTECTION
+
+
+et :
+DÉCISION HSE
+
+
+________________
+
+
+5. DATASET FIRE & SMOKE
+Classes :
+fire
+smoke
+
+
+Données à rechercher :
+* petits feux ;
+* grands feux ;
+* feu intérieur ;
+* feu extérieur ;
+* fumée blanche ;
+* fumée noire ;
+* fumée légère ;
+* fumée dense.
+Les données doivent aussi contenir des faux cas :
+nuages
+poussière
+brouillard
+vapeur
+reflets lumineux
+lumières orange
+
+
+Objectif :
+TRUE FIRE / SMOKE
+vs
+VISUAL FALSE POSITIVES
+
+
+________________
+
+
+6. DATASET VÉHICULES ET MACHINES
+Classes initiales possibles :
+car
+truck
+forklift
+excavator
+bulldozer
+crane
+machine
+
+
+Pour le MVP, toutes les machines ne doivent pas nécessairement être distinguées.
+Une approche simplifiée peut être :
+vehicle
+heavy_machine
+
+
+Puis, dans une version plus avancée :
+forklift
+excavator
+truck
+crane
+
+
+________________
+
+
+7. DATASET TRAVAIL EN HAUTEUR
+Classes possibles :
+person
+ladder
+scaffold
+harness
+elevated_platform
+
+
+Situations à collecter :
+PERSON + LADDER
+PERSON USING LADDER
+LADDER WITHOUT PERSON
+PERSON ON SCAFFOLD
+PERSON ON GROUND
+
+
+Le dataset doit permettre de distinguer :
+OBJET PRÉSENT
+
+
+de :
+SITUATION DANGEREUSE
+
+
+________________
+
+
+8. DATASET CHUTES ET PERSONNES AU SOL
+Les cas de chute ne doivent pas être traités uniquement avec des images indépendantes.
+Il est recommandé de collecter des séquences.
+Structure :
+SEQUENCE_001/
+    frame_0001.jpg
+    frame_0002.jpg
+    frame_0003.jpg
+    ...
+
+
+Exemple :
+FRAME 01
+Personne debout
+
+
+FRAME 02
+Changement de position
+
+
+FRAME 03
+Personne tombe
+
+
+FRAME 04
+Personne au sol
+
+
+FRAME 05
+Personne toujours au sol
+
+
+Labels possibles :
+standing
+moving
+falling
+on_ground
+
+
+Attention : ces labels servent principalement à entraîner ou tester une analyse temporelle. Ils ne remplacent pas automatiquement une décision d'incident.
+________________
+
+
+9. DATASET ZONES ET PROXIMITÉ
+Certaines situations ne peuvent pas être entièrement représentées par un dataset classique d'objets.
+Exemple :
+PERSON
++
+VEHICLE
+
+
+ne signifie pas automatiquement :
+DANGER
+
+
+Il faut donc enregistrer des métadonnées supplémentaires.
+Exemple :
+{
+  "frame_id": "001245",
+  "objects": [
+    "person",
+    "vehicle"
+  ],
+  "risk_relation": {
+    "type": "proximity",
+    "status": "safe"
+  }
+}
+
+
+Ou :
+{
+  "frame_id": "001246",
+  "objects": [
+    "person",
+    "vehicle"
+  ],
+  "risk_relation": {
+    "type": "proximity",
+    "status": "dangerous"
+  }
+}
+
+
+Ces données serviront principalement à tester le moteur de logique et les seuils de proximité.
+________________
+
+
+10. STRATÉGIE DE RECHERCHE DES DATASETS PUBLICS
+Les datasets doivent être recherchés selon les familles SafeSite.
+Priorité 1 — EPI
+Rechercher :
+construction PPE dataset
+helmet detection dataset
+safety vest dataset
+hard hat detection dataset
+PPE object detection dataset
+
+
+________________
+
+
+Priorité 2 — Fire & Smoke
+Rechercher :
+fire detection dataset
+smoke detection dataset
+fire smoke object detection dataset
+
+
+________________
+
+
+Priorité 3 — Construction Site
+Rechercher :
+construction site safety dataset
+construction worker dataset
+construction hazard dataset
+
+
+________________
+
+
+Priorité 4 — Véhicules et équipements
+Rechercher :
+construction vehicle dataset
+forklift detection dataset
+heavy equipment dataset
+
+
+________________
+
+
+Priorité 5 — Travail en hauteur et chutes
+Rechercher :
+fall detection dataset
+work at height dataset
+ladder worker dataset
+scaffold safety dataset
+
+
+________________
+
+
+11. CRITÈRES DE SÉLECTION D'UN DATASET PUBLIC
+Un dataset ne doit pas être choisi uniquement parce qu'il contient beaucoup d'images.
+Chaque dataset devra être évalué selon :
+Critère
+	Question
+	Licence
+	Peut-il être utilisé légalement pour SafeSite ?
+	Classes
+	Correspondent-elles à notre taxonomie ?
+	Qualité
+	Les annotations sont-elles fiables ?
+	Taille
+	Le volume est-il suffisant ?
+	Diversité
+	Plusieurs environnements sont-ils représentés ?
+	Résolution
+	Compatible avec notre type de caméra ?
+	Doublons
+	Le dataset contient-il beaucoup d'images similaires ?
+	Biais
+	Certains contextes sont-ils surreprésentés ?
+	Annotation
+	Bounding box, segmentation ou classification ?
+	Documentation
+	Les données sont-elles suffisamment documentées ?
+	Aucun dataset public ne doit être intégré directement au dataset final sans audit.
+________________
+
+
+12. STRATÉGIE DE CLASSES POUR LE MVP
+Afin de limiter la complexité initiale, le premier dataset SafeSite ne doit pas contenir trop de classes.
+Proposition MVP — Classes principales
+01 person
+02 helmet
+03 safety_vest
+04 fire
+05 smoke
+06 vehicle
+07 ladder
+08 scaffold
+
+
+Classes optionnelles après validation :
+09 gloves
+10 safety_boots
+11 harness
+12 forklift
+13 excavator
+14 hole
+15 barrier
+
+
+Le nombre de classes pourra évoluer après les premiers tests terrain.
+________________
+
+
+13. CE QUI DOIT ÊTRE ANNOTÉ
+Pour un dataset YOLO, chaque objet utile doit recevoir une bounding box.
+Exemple conceptuel :
+IMAGE
+│
+├── PERSON
+│
+├── HELMET
+│
+└── SAFETY_VEST
+
+
+Chaque objet possède :
+CLASS
+BOUNDING BOX
+
+
+Format logique :
+class_id
+x_center
+y_center
+width
+height
+
+
+Les coordonnées sont normalisées.
+Exemple :
+0 0.52 0.45 0.30 0.60
+1 0.52 0.18 0.12 0.10
+2 0.52 0.42 0.20 0.25
+
+
+________________
+
+
+14. RÈGLES D'ANNOTATION SAFESITE
+Pour garantir la cohérence, les annotateurs doivent suivre un guide unique.
+Règle 1 — Annoter uniquement les objets visibles
+Un casque complètement caché ne doit pas être annoté.
+________________
+
+
+Règle 2 — Les objets partiellement visibles doivent être annotés
+Si l'objet est identifiable et suffisamment visible :
+HELMET PARTIELLEMENT VISIBLE
+→ ANNOTER
+
+
+________________
+
+
+Règle 3 — Les objets incertains doivent être signalés
+Exemple :
+OBJET POSSIBLEMENT HELMET
+MAIS IMAGE FLOUE
+
+
+Ne pas forcer une annotation incorrecte.
+L'image doit être :
+REVIEW_REQUIRED
+
+
+________________
+
+
+Règle 4 — Une image peut contenir plusieurs classes
+Exemple :
+PERSON
++
+HELMET
++
+VEST
++
+VEHICLE
+
+
+Chaque objet est annoté séparément.
+________________
+
+
+Règle 5 — Ne pas annoter directement une conclusion HSE
+Exemple :
+NO_HELMET
+
+
+n'est pas nécessairement une classe objet.
+La décision :
+MISSING_HELMET
+
+
+sera générée par le moteur de règles.
+________________
+
+
+15. OUTILS D'ANNOTATION
+Les outils devront permettre :
+* bounding boxes ;
+* segmentation si nécessaire ;
+* gestion des classes ;
+* contrôle qualité ;
+* export YOLO ;
+* travail collaboratif.
+Le choix définitif de l'outil fera l'objet d'une décision technique séparée.
+La priorité est de garantir :
+IMAGE
++
+ANNOTATION
++
+VERSION DATASET
++
+TRACEABILITY
+
+
+________________
+
+
+16. STRUCTURE DU DATASET SAFESITE
+Structure recommandée :
+safesite_dataset/
+│
+├── images/
+│   ├── train/
+│   ├── val/
+│   └── test/
+│
+├── labels/
+│   ├── train/
+│   ├── val/
+│   └── test/
+│
+├── metadata/
+│   ├── source.json
+│   ├── scenarios.json
+│   └── incidents.json
+│
+├── docs/
+│   ├── annotation_guide.md
+│   └── dataset_version.md
+│
+└── dataset.yaml
+
+
+________________
+
+
+17. SÉPARATION TRAIN / VALIDATION / TEST
+La première séparation recommandée est :
+70 % TRAIN
+15 % VALIDATION
+15 % TEST
+
+
+Cependant, la séparation ne doit pas être faite uniquement au hasard.
+Exemple à éviter :
+VIDEO_001
+Frame 001 → TRAIN
+Frame 002 → TRAIN
+Frame 003 → TEST
+
+
+Cela créerait une fuite de données.
+La bonne approche est :
+VIDEO_001 → TRAIN
+VIDEO_002 → VALIDATION
+VIDEO_003 → TEST
+
+
+La séparation doit se faire par :
+* scène ;
+* vidéo ;
+* lieu ;
+* session de capture ;
+* éventuellement site.
+________________
+
+
+18. AUGMENTATION DES DONNÉES
+Les données terrain peuvent être insuffisantes.
+Nous pouvons utiliser des augmentations contrôlées.
+Exemples :
+rotation légère
+variation de luminosité
+variation de contraste
+flou léger
+compression
+bruit
+recadrage
+occlusion partielle
+
+
+Les augmentations doivent reproduire les conditions réelles du système SafeSite.
+Exemple :
+IMAGE PARFAITE
+        ↓
+simulation faible luminosité
+        ↓
+simulation compression caméra
+        ↓
+simulation flou de mouvement
+
+
+________________
+
+
+19. DONNÉES TERRAIN À PRIORISER
+La collecte SafeSite doit volontairement rechercher les situations difficiles.
+Conditions visuelles
+plein soleil
+ombre
+faible luminosité
+contre-jour
+poussière
+pluie
+mouvement
+image floue
+personne éloignée
+personne proche
+
+
+Variabilité humaine
+différents vêtements
+différents casques
+différents gilets
+plusieurs personnes
+personnes partiellement cachées
+
+
+Variabilité du chantier
+chantier intérieur
+chantier extérieur
+site industriel
+route
+zone minière
+entrepôt
+
+
+________________
+
+
+20. DONNÉES DE TEST RÉELLES
+Le dataset de test final doit contenir des données qui n'ont jamais été utilisées pour l'entraînement.
+Il doit représenter les scénarios réels :
+CASQUE CORRECT
+CASQUE ABSENT
+
+
+GILET CORRECT
+GILET ABSENT
+
+
+FIRE RÉEL
+FAUX FEU
+
+
+SMOKE RÉELLE
+POUSSIÈRE / VAPEUR
+
+
+PERSON + VEHICLE SAFE
+PERSON + VEHICLE DANGEROUS
+
+
+Le test final doit mesurer :
+* précision de détection ;
+* rappel ;
+* faux positifs ;
+* faux négatifs ;
+* temps d'inférence ;
+* stabilité ;
+* nombre de fausses alertes par heure ou par session.
+________________
+
+
+21. VERSIONING DES DATASETS
+Chaque version doit être identifiable.
+Exemple :
+SAFESITE-DATASET-v0.1
+
+
+Prototype initial.
+SAFESITE-DATASET-v0.2
+
+
+Ajout de données terrain.
+SAFESITE-DATASET-v1.0
+
+
+Dataset validé pour le premier déploiement.
+Chaque version doit documenter :
+nombre d'images
+nombre de vidéos
+classes
+sources
+licences
+méthodes d'annotation
+modifications
+
+
+________________
+
+
+22. PIPELINE DE CONSTRUCTION DU DATASET
+La chaîne recommandée est :
+1. IDENTIFIER LES SOURCES
+        ↓
+2. AUDITER LES LICENCES
+        ↓
+3. TÉLÉCHARGER / COLLECTER
+        ↓
+4. NETTOYER
+        ↓
+5. SUPPRIMER LES DOUBLONS
+        ↓
+6. HARMONISER LES CLASSES
+        ↓
+7. ANNOTER / CORRIGER
+        ↓
+8. CONTRÔLE QUALITÉ
+        ↓
+9. TRAIN / VALIDATION / TEST
+        ↓
+10. VERSIONNER
+
+
+________________
+
+
+23. CONTRÔLE QUALITÉ DES ANNOTATIONS
+Avant tout entraînement :
+ANNOTATIONS
+        ↓
+REVUE AUTOMATIQUE
+        ↓
+REVUE HUMAINE
+        ↓
+CORRECTION
+        ↓
+DATASET VALIDÉ
+
+
+Les erreurs à rechercher :
+* bounding box incorrecte ;
+* mauvaise classe ;
+* objet non annoté ;
+* annotation trop large ;
+* annotation trop petite ;
+* doublons ;
+* images corrompues ;
+* incohérences entre annotateurs.
+________________
+
+
+24. PLAN INITIAL DE CONSTRUCTION
+Étape 1 — MVP Dataset
+Construire un premier dataset avec :
+person
+helmet
+safety_vest
+fire
+smoke
+vehicle
+ladder
+scaffold
+
+
+________________
+
+
+Étape 2 — Entraînement initial
+Tester un modèle léger sur le dataset MVP.
+Objectif :
+Mesurer
++
+Comprendre les erreurs
++
+Identifier les données manquantes
+
+
+________________
+
+
+Étape 3 — Collecte ciblée
+Après les premiers résultats, collecter spécifiquement les cas où le modèle échoue.
+Exemple :
+Modèle échoue sur :
+personnes éloignées
+        ↓
+collecter davantage de personnes éloignées
+
+
+Modèle confond :
+fumée et poussière
+        ↓
+collecter poussière + fumée
+
+
+________________
+
+
+Étape 4 — Dataset v1
+Construire :
+SAFESITE DATASET v1
+
+
+avec :
+* données publiques validées ;
+* données terrain ;
+* données contrôlées ;
+* hard negatives ;
+* annotations vérifiées.
+________________
+
+
+25. RÈGLE FONDAMENTALE
+Le dataset SafeSite doit être construit à partir des besoins du système et non à partir des datasets disponibles.
+La logique est :
+CAS D'USAGE
+        ↓
+INCIDENT
+        ↓
+OBJETS À RECONNAÎTRE
+        ↓
+DONNÉES NÉCESSAIRES
+        ↓
+DATASET
+        ↓
+MODÈLE IA
+
+
+Et non :
+DATASET TROUVÉ
+        ↓
+ON ADAPTE LE PROJET
+
+
+________________
+
+
+26. RÉSULTAT ATTENDU
+À la fin de cette stratégie, SafeSite devra disposer d'un dataset structuré permettant de répondre aux premières priorités :
+👷 PERSON
+⛑ HELMET
+🦺 SAFETY_VEST
+🔥 FIRE
+💨 SMOKE
+🚗 VEHICLE
+🪜 LADDER
+🏗 SCAFFOLD
+
+
+Ces données permettront de construire le premier pipeline :
+CAMÉRA
+   ↓
+YOLO
+   ↓
+OBJETS DÉTECTÉS
+   ↓
+ASSOCIATION & ANALYSE SPATIALE
+   ↓
+RÈGLES HSE
+   ↓
+INCIDENT
+   ↓
+RISK ENGINE
+
+
+________________
+
+
+27. PROCHAINE ÉTAPE
+DOCUMENT 05 — SPÉCIFICATION DES MODÈLES IA OFFLINE
+Le document suivant devra répondre précisément à :
+1. Quel modèle de détection utiliser ?
+2. YOLOv8n, YOLO11n ou autre modèle ?
+3. Quel format pour le Raspberry Pi ?
+4. ONNX, TFLite ou autre ?
+5. Quel niveau de quantification utiliser ?
+6. Quel modèle utiliser pour la compréhension de scène offline ?
+7. CLIP est-il réellement adapté au Raspberry Pi ?
+8. Faut-il utiliser un modèle spécialisé pour certaines tâches ?
+9. Quelle architecture permet de fonctionner sans Internet ?
+10. Quels benchmarks permettront de choisir définitivement les modèles ?
+La suite logique est donc :
+DOCUMENT 04
+STRATÉGIE DATASET
+        ↓
+DOCUMENT 05
+MODÈLES IA OFFLINE
+        ↓
+DOCUMENT 06
+PIPELINE IA COMPLET
+        ↓
+DOCUMENT 07
+RÈGLES HSE
+        ↓
+DOCUMENT 08
+RISK ENGINE

@@ -1,0 +1,696 @@
+﻿DOCUMENT 02 — TAXONOMIE DES RISQUES HSE
+Version : 1.0
+Statut : Document de conception IA
+Objet : Organisation des risques HSE en familles, catégories, incidents et événements détectables.
+1. OBJECTIF DU DOCUMENT
+Ce document définit la taxonomie des risques HSE que le système SafeSite devra être capable d'identifier, analyser et, selon leur gravité, signaler.
+La taxonomie sert de langage commun entre :
+* les équipes HSE ;
+* les ingénieurs IA ;
+* les développeurs ;
+* les équipes terrain ;
+* le moteur de règles ;
+* le Risk Engine ;
+* le système d'alertes.
+L'objectif est de transformer une situation réelle observée sur le chantier en un événement structuré et exploitable par le système.
+La chaîne logique est la suivante :
+SCÈNE RÉELLE
+    ↓
+OBJETS / ÉLÉMENTS OBSERVÉS
+    ↓
+SITUATION IDENTIFIÉE
+    ↓
+RÈGLE HSE
+    ↓
+INCIDENT
+    ↓
+ÉVALUATION DU RISQUE
+    ↓
+ALERTE OU ENREGISTREMENT
+Exemple :
+Personne observée
++
+Casque non détecté
++
+Zone où le casque est obligatoire
+        ↓
+INCIDENT : MISSING_HELMET
+        ↓
+RISK ENGINE
+        ↓
+HIGH
+        ↓
+ALERTE
+________________
+
+
+2. STRUCTURE GÉNÉRALE DE LA TAXONOMIE
+Les risques SafeSite sont organisés selon une structure hiérarchique à quatre niveaux.
+FAMILLE
+   ↓
+CATÉGORIE
+   ↓
+INCIDENT
+   ↓
+ÉVÉNEMENT DÉTECTABLE
+Exemple :
+FAMILLE
+EPI
+
+
+   ↓
+
+
+CATÉGORIE
+Protection de la tête
+
+
+   ↓
+
+
+INCIDENT
+Casque absent
+
+
+   ↓
+
+
+ÉVÉNEMENT
+Personne détectée + casque non détecté
+Chaque incident possède un identifiant unique.
+Format recommandé :
+[FAMILLE]-[NUMÉRO]
+Exemples :
+PPE-01
+HAZ-03
+ZONE-02
+BEH-01
+EMG-04
+________________
+
+
+3. VUE D'ENSEMBLE DES CINQ FAMILLES
+Code
+	Famille
+	Objectif principal
+	PPE
+	Équipements de Protection Individuelle
+	Vérifier la conformité des EPI
+	HAZ
+	Dangers physiques et environnementaux
+	Identifier les dangers visibles
+	ZONE
+	Zones, accès et proximité
+	Contrôler les zones et distances de sécurité
+	BEH
+	Comportements et situations dangereuses
+	Identifier les comportements ou positions à risque
+	EMG
+	Incidents critiques et urgences
+	Détecter les situations nécessitant une réaction immédiate
+	________________
+
+
+4. FAMILLE PPE — ÉQUIPEMENTS DE PROTECTION INDIVIDUELLE
+4.1 Objectif
+Cette famille concerne le contrôle des équipements de protection individuelle visibles sur les personnes présentes dans une zone surveillée.
+La logique générale est :
+PERSON détectée
+       ↓
+Identification des EPI visibles
+       ↓
+Détermination des EPI obligatoires
+       ↓
+Comparaison
+       ↓
+Conforme / Non conforme
+________________
+
+
+4.2 Catégorie : Protection de la tête
+PPE-01 — MISSING_HELMET
+Nom : Casque absent.
+Description : Une personne est détectée dans une zone où le casque est obligatoire, mais aucun casque n'est détecté.
+Éléments nécessaires :
+* PERSON ;
+* HELMET ;
+* zone HSE ;
+* règle indiquant que le casque est obligatoire.
+Logique :
+IF person_detected = true
+AND helmet_detected = false
+AND helmet_required = true
+THEN incident = MISSING_HELMET
+Niveau de risque initial : HIGH.
+________________
+
+
+4.3 Catégorie : Haute visibilité
+PPE-02 — MISSING_SAFETY_VEST
+Nom : Gilet de sécurité absent.
+Description : Une personne se trouve dans une zone nécessitant un gilet haute visibilité sans que celui-ci soit détecté.
+Éléments nécessaires :
+* PERSON ;
+* SAFETY_VEST ;
+* règle locale.
+Logique :
+IF person_detected = true
+AND vest_detected = false
+AND vest_required = true
+THEN incident = MISSING_SAFETY_VEST
+Niveau de risque initial : HIGH.
+________________
+
+
+4.4 Catégorie : Protection des mains
+PPE-03 — MISSING_GLOVES
+Nom : Gants absents.
+Ce risque doit être associé à un contexte de travail où les gants sont obligatoires.
+Exemple :
+PERSON
++
+Travail manuel détecté ou zone à risque
++
+GLOVES absents
+Incident :
+MISSING_GLOVES
+________________
+
+
+4.5 Catégorie : Protection des pieds
+PPE-04 — MISSING_SAFETY_BOOTS
+Nom : Chaussures de sécurité non détectées.
+Ce cas nécessite une bonne visibilité des pieds et doit donc être traité avec prudence.
+L'absence de détection ne signifie pas automatiquement l'absence réelle de chaussures de sécurité.
+Le système peut produire :
+POSSIBLE_MISSING_SAFETY_BOOTS
+Une confirmation supplémentaire peut être nécessaire.
+________________
+
+
+4.6 Catégorie : Travail en hauteur
+PPE-05 — MISSING_HARNESS
+Nom : Harnais absent lors d'une activité en hauteur.
+Éléments nécessaires :
+PERSON
++
+Contexte de travail en hauteur
++
+HARNESS absent
+Incident :
+MISSING_HARNESS
+Niveau initial : CRITICAL.
+________________
+
+
+4.7 Catégorie : Non-conformité multiple
+PPE-06 — MULTIPLE_PPE_VIOLATION
+Plusieurs EPI obligatoires sont absents simultanément.
+Exemple :
+PERSON
++
+HELMET absent
++
+VEST absent
+Résultat :
+MULTIPLE_PPE_VIOLATION
+Le score de risque sera calculé en fonction du nombre et du type d'EPI manquants.
+________________
+
+
+5. FAMILLE HAZ — DANGERS PHYSIQUES ET ENVIRONNEMENTAUX
+5.1 Objectif
+Identifier les dangers visibles présents dans l'environnement.
+Structure générale :
+DANGER détecté
+      ↓
+Type de danger
+      ↓
+Présence humaine ?
+      ↓
+Distance / contexte
+      ↓
+Incident
+________________
+
+
+5.2 Catégorie : Incendie
+HAZ-01 — FIRE_DETECTED
+Un feu ou une flamme est détecté.
+Objets :
+FIRE
+Incident :
+FIRE_DETECTED
+________________
+
+
+5.3 Catégorie : Fumée
+HAZ-02 — SMOKE_DETECTED
+Présence de fumée détectée.
+SMOKE
+Incident :
+SMOKE_DETECTED
+________________
+
+
+5.4 Catégorie : Personne exposée au feu
+HAZ-03 — PERSON_NEAR_FIRE
+Une personne est détectée à proximité d'un feu.
+PERSON
++
+FIRE
++
+Distance dangereuse
+Incident :
+PERSON_NEAR_FIRE
+Niveau initial : CRITICAL.
+________________
+
+
+5.5 Catégorie : Excavation ou ouverture dangereuse
+HAZ-04 — UNPROTECTED_HOLE
+Un trou, une excavation ou une ouverture semble non protégée.
+Ce cas peut nécessiter une combinaison de :
+* détection d'objet ;
+* compréhension de scène ;
+* règles HSE.
+Résultat :
+UNPROTECTED_HOLE
+________________
+
+
+5.6 Catégorie : Obstacle dangereux
+HAZ-05 — HAZARDOUS_OBSTACLE
+Un obstacle susceptible de provoquer une chute, un choc ou une collision est identifié.
+Exemples :
+* matériau abandonné ;
+* objet sur un passage ;
+* obstacle bloquant une zone de circulation.
+________________
+
+
+5.7 Catégorie : Risque électrique
+HAZ-06 — ELECTRICAL_HAZARD
+Danger électrique visible ou situation associée à un équipement électrique à risque.
+Ce cas doit généralement être confirmé par le contexte.
+________________
+
+
+5.8 Catégorie : Zone encombrée
+HAZ-07 — UNSAFE_WORKSPACE
+La zone de travail présente une situation visuellement dangereuse ou désorganisée.
+Exemples :
+* accumulation de matériaux ;
+* passage obstrué ;
+* objets dispersés.
+________________
+
+
+6. FAMILLE ZONE — ZONES, ACCÈS ET PROXIMITÉ
+6.1 Objectif
+Déterminer si une personne ou un équipement se trouve dans une zone interdite ou trop proche d'une source de danger.
+________________
+
+
+6.2 Catégorie : Zone interdite
+ZONE-01 — RESTRICTED_AREA_ENTRY
+Une personne est détectée dans une zone dont l'accès est restreint.
+La détection peut utiliser :
+* GPS ;
+* géorepérage ;
+* caméra fixe ;
+* zone virtuelle ;
+* identification de marqueurs visuels.
+________________
+
+
+6.3 Catégorie : Proximité d'un véhicule
+ZONE-02 — PERSON_NEAR_VEHICLE
+PERSON
++
+VEHICLE
++
+Distance < seuil de sécurité
+Résultat :
+PERSON_NEAR_VEHICLE
+________________
+
+
+6.4 Catégorie : Proximité d'une machine
+ZONE-03 — PERSON_NEAR_MACHINE
+Une personne se trouve dans une zone dangereuse autour d'une machine.
+________________
+
+
+6.5 Catégorie : Zone à EPI obligatoire
+ZONE-04 — PPE_REQUIRED_ZONE
+La personne entre dans une zone où certains EPI sont obligatoires.
+Cet événement n'est pas nécessairement un incident.
+Il sert à activer les règles PPE correspondantes.
+Exemple :
+Personne entre dans Zone B
+        ↓
+HELMET_REQUIRED = true
+VEST_REQUIRED = true
+________________
+
+
+6.6 Catégorie : Distance de sécurité
+ZONE-05 — SAFETY_DISTANCE_VIOLATION
+La distance minimale définie par les règles HSE n'est pas respectée.
+Exemple :
+PERSON ↔ MACHINE
+Distance < seuil
+________________
+
+
+7. FAMILLE BEH — COMPORTEMENTS ET SITUATIONS DANGEREUSES
+7.1 Objectif
+Identifier les situations où la présence d'objets ne suffit pas à déterminer le danger.
+Cette famille peut nécessiter :
+YOLO
++
+Analyse spatiale
++
+Analyse temporelle
++
+Compréhension de scène
+________________
+
+
+7.2 BEH-01 — UNSAFE_WORK_AT_HEIGHT
+Nom : Travail dangereux en hauteur.
+Exemple :
+PERSON
++
+LADDER ou structure élevée
++
+Absence de protection
+________________
+
+
+7.3 BEH-02 — PERSON_ON_GROUND
+Nom : Personne au sol.
+Ce résultat ne signifie pas automatiquement un accident.
+Le système doit distinguer :
+* personne travaillant au sol ;
+* personne assise ;
+* personne tombée ;
+* personne immobilisée.
+Une analyse sur plusieurs images peut être nécessaire.
+________________
+
+
+7.4 BEH-03 — POSSIBLE_FALL
+Nom : Chute ou accident suspecté.
+Exemple :
+Position normale
+      ↓
+Changement brusque
+      ↓
+PERSON_ON_GROUND
+      ↓
+Pas de mouvement pendant X secondes
+Résultat :
+POSSIBLE_FALL
+________________
+
+
+7.5 BEH-04 — UNSAFE_POSITION
+Une personne adopte une position pouvant présenter un risque.
+Exemples :
+* position instable ;
+* position trop proche d'une machine ;
+* posture dangereuse.
+________________
+
+
+7.6 BEH-05 — UNSAFE_OPERATION
+Utilisation potentiellement dangereuse d'un équipement.
+Ce type d'incident nécessitera une compréhension avancée du contexte et, selon les performances disponibles, une analyse par modèle spécialisé ou validation humaine.
+________________
+
+
+8. FAMILLE EMG — INCIDENTS CRITIQUES ET URGENCES
+8.1 Objectif
+Identifier les événements nécessitant une réaction immédiate.
+Cette famille ne correspond pas uniquement à une détection visuelle.
+Elle peut être le résultat d'une combinaison de plusieurs incidents.
+________________
+
+
+8.2 EMG-01 — FIRE_EMERGENCY
+FIRE_DETECTED
++
+Contexte confirmé
+Résultat :
+FIRE_EMERGENCY
+________________
+
+
+8.3 EMG-02 — PERSON_IN_CRITICAL_DANGER
+Une personne est détectée dans une situation présentant un danger immédiat.
+Exemple :
+PERSON
++
+FIRE
++
+Distance critique
+________________
+
+
+8.4 EMG-03 — POSSIBLE_ACCIDENT
+Une situation suggère qu'un accident vient de se produire.
+Exemple :
+Chute suspectée
++
+Personne immobile
+________________
+
+
+8.5 EMG-04 — CRITICAL_ELECTRICAL_HAZARD
+Situation électrique considérée comme critique selon les règles HSE applicables.
+________________
+
+
+8.6 EMG-05 — EVACUATION_REQUIRED
+Une situation détectée nécessite une évacuation ou une intervention humaine immédiate.
+Cette décision doit être fortement contrôlée par les règles HSE et ne doit pas reposer uniquement sur une détection visuelle isolée.
+________________
+
+
+9. HIÉRARCHIE DES INCIDENTS
+La taxonomie complète peut être représentée ainsi :
+SAFESITE HSE TAXONOMY
+│
+├── PPE — ÉQUIPEMENTS DE PROTECTION
+│   ├── PPE-01 MISSING_HELMET
+│   ├── PPE-02 MISSING_SAFETY_VEST
+│   ├── PPE-03 MISSING_GLOVES
+│   ├── PPE-04 POSSIBLE_MISSING_SAFETY_BOOTS
+│   ├── PPE-05 MISSING_HARNESS
+│   └── PPE-06 MULTIPLE_PPE_VIOLATION
+│
+├── HAZ — DANGERS
+│   ├── HAZ-01 FIRE_DETECTED
+│   ├── HAZ-02 SMOKE_DETECTED
+│   ├── HAZ-03 PERSON_NEAR_FIRE
+│   ├── HAZ-04 UNPROTECTED_HOLE
+│   ├── HAZ-05 HAZARDOUS_OBSTACLE
+│   ├── HAZ-06 ELECTRICAL_HAZARD
+│   └── HAZ-07 UNSAFE_WORKSPACE
+│
+├── ZONE — ZONES ET PROXIMITÉ
+│   ├── ZONE-01 RESTRICTED_AREA_ENTRY
+│   ├── ZONE-02 PERSON_NEAR_VEHICLE
+│   ├── ZONE-03 PERSON_NEAR_MACHINE
+│   ├── ZONE-04 PPE_REQUIRED_ZONE
+│   └── ZONE-05 SAFETY_DISTANCE_VIOLATION
+│
+├── BEH — COMPORTEMENTS
+│   ├── BEH-01 UNSAFE_WORK_AT_HEIGHT
+│   ├── BEH-02 PERSON_ON_GROUND
+│   ├── BEH-03 POSSIBLE_FALL
+│   ├── BEH-04 UNSAFE_POSITION
+│   └── BEH-05 UNSAFE_OPERATION
+│
+└── EMG — URGENCES
+    ├── EMG-01 FIRE_EMERGENCY
+    ├── EMG-02 PERSON_IN_CRITICAL_DANGER
+    ├── EMG-03 POSSIBLE_ACCIDENT
+    ├── EMG-04 CRITICAL_ELECTRICAL_HAZARD
+    └── EMG-05 EVACUATION_REQUIRED
+________________
+
+
+10. NIVEAUX DE DÉTECTION
+Il est important de distinguer quatre niveaux.
+Niveau 1 — Objet détecté
+Exemple :
+PERSON
+HELMET
+FIRE
+VEHICLE
+C'est le niveau de détection brute.
+________________
+
+
+Niveau 2 — Situation détectée
+Exemple :
+PERSON + FIRE
+PERSON + LADDER
+PERSON + MACHINE
+Le système commence à analyser les relations entre les éléments.
+________________
+
+
+Niveau 3 — Incident HSE
+Exemple :
+MISSING_HELMET
+PERSON_NEAR_FIRE
+RESTRICTED_AREA_ENTRY
+L'incident est créé après application des règles.
+________________
+
+
+Niveau 4 — Urgence
+Exemple :
+CRITICAL
+EVACUATION_REQUIRED
+FIRE_EMERGENCY
+Une action immédiate peut être déclenchée.
+________________
+
+
+11. RÈGLE IMPORTANTE DE CONCEPTION
+SafeSite ne doit pas considérer automatiquement chaque absence de détection comme une absence réelle.
+Exemple incorrect :
+HELMET non détecté
+=
+CASQUE ABSENT
+Exemple recommandé :
+PERSON détectée
++
+TÊTE suffisamment visible
++
+HELMET non détecté
++
+Zone où le casque est obligatoire
++
+Confiance suffisante
+=
+SUSPECTED_MISSING_HELMET
+Puis :
+Confirmation sur plusieurs images
+        ↓
+MISSING_HELMET
+Cette approche permettra de réduire les fausses alertes.
+________________
+
+
+12. LIEN AVEC L'ARCHITECTURE IA
+Chaque famille de risque sera ensuite associée à une méthode de traitement.
+Famille
+	Détection principale
+	Analyse complémentaire
+	PPE
+	Détection d'objets
+	Règles HSE + relation spatiale
+	HAZ
+	Détection d'objets / modèle spécialisé
+	Analyse de contexte
+	ZONE
+	Détection + localisation
+	Géorepérage + distance
+	BEH
+	Détection + séquences d'images
+	Analyse temporelle / compréhension de scène
+	EMG
+	Fusion de plusieurs événements
+	Risk Engine + règles critiques
+	________________
+
+
+13. PRIORISATION POUR LE MVP
+Tous les incidents ne doivent pas être développés dès la première version.
+La première version IA de SafeSite doit se concentrer sur les incidents les plus simples à détecter et les plus faciles à valider.
+Phase MVP-1
+PPE-01 — MISSING_HELMET
+PPE-02 — MISSING_SAFETY_VEST
+HAZ-01 — FIRE_DETECTED
+HAZ-02 — SMOKE_DETECTED
+ZONE-02 — PERSON_NEAR_VEHICLE
+Phase MVP-2
+PPE-03 — MISSING_GLOVES
+PPE-05 — MISSING_HARNESS
+HAZ-03 — PERSON_NEAR_FIRE
+HAZ-04 — UNPROTECTED_HOLE
+ZONE-01 — RESTRICTED_AREA_ENTRY
+Phase avancée
+BEH-01 — UNSAFE_WORK_AT_HEIGHT
+BEH-03 — POSSIBLE_FALL
+BEH-04 — UNSAFE_POSITION
+BEH-05 — UNSAFE_OPERATION
+EMG-01 à EMG-05
+________________
+
+
+14. RÉSULTAT ATTENDU
+À partir de cette taxonomie, chaque incident SafeSite pourra être défini dans le format suivant :
+Incident ID :
+Nom :
+
+
+Famille :
+Catégorie :
+
+
+Description :
+
+
+Objets nécessaires :
+
+
+Données complémentaires :
+
+
+Méthode IA :
+
+
+Règles HSE :
+
+
+Conditions de déclenchement :
+
+
+Niveau de risque initial :
+
+
+Actions :
+
+
+Données à enregistrer :
+________________
+
+
+15. PROCHAINE ÉTAPE
+Le document suivant sera :
+DOCUMENT 03 — SPÉCIFICATION DES DÉTECTIONS IA
+Pour chaque incident prioritaire, nous allons répondre précisément à ces questions :
+1. Que doit voir la caméra ?
+2. Quels objets doivent être détectés ?
+3. Quel modèle doit les détecter ?
+4. Quel dataset est nécessaire ?
+5. Quelles relations spatiales doivent être calculées ?
+6. Quelle règle HSE doit être appliquée ?
+7. Quel niveau de confiance est nécessaire ?
+8. Comment réduire les fausses alertes ?
+9. Quel incident JSON doit être généré ?
+10. Quelle alerte doit être déclenchée ?
+L'ordre recommandé est de commencer par :
+PPE-01 — MISSING_HELMET
+Puis :
+PPE-02 — MISSING_SAFETY_VEST
+HAZ-01 — FIRE_DETECTED
+HAZ-02 — SMOKE_DETECTED
+ZONE-02 — PERSON_NEAR_VEHICLE

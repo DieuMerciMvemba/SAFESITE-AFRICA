@@ -1,0 +1,918 @@
+﻿DOCUMENT 03 — SPÉCIFICATION DES DÉTECTIONS IA
+Version : 1.0
+Statut : Document de conception technique IA
+Dépendance : Document 02 — Taxonomie des risques HSE
+Objet : Définir, pour chaque incident, les données nécessaires, les objets à détecter, les relations à analyser et les conditions techniques de reconnaissance.
+________________
+
+
+1. OBJECTIF DU DOCUMENT
+Ce document répond à une question fondamentale :
+Comment SafeSite reconnaît techniquement une situation dangereuse ?
+Pour chaque incident, nous devons définir :
+1. Ce que la caméra doit pouvoir observer ;
+2. Les objets que le modèle de détection doit reconnaître ;
+3. Les informations complémentaires nécessaires ;
+4. Les relations spatiales à calculer ;
+5. Les comportements ou séquences à analyser ;
+6. Le niveau de confiance minimal ;
+7. La méthode de confirmation ;
+8. Les conditions permettant de créer l'incident.
+Le système ne doit pas passer directement de :
+IMAGE
+↓
+ALERTE
+
+
+La logique correcte est :
+IMAGE
+↓
+DÉTECTION
+↓
+OBSERVATIONS STRUCTURÉES
+↓
+ANALYSE SPATIALE / TEMPORELLE
+↓
+VALIDATION
+↓
+INCIDENT HSE
+
+
+________________
+
+
+2. STRUCTURE D'UNE SPÉCIFICATION DE DÉTECTION
+Chaque incident SafeSite devra posséder une fiche technique standard.
+Modèle de fiche
+Incident ID :
+Nom :
+
+
+Famille :
+Catégorie :
+
+
+Description :
+
+
+Objectif de détection :
+
+
+Ce que la caméra doit voir :
+
+
+Objets à détecter :
+
+
+Données complémentaires :
+
+
+Analyse spatiale :
+
+
+Analyse temporelle :
+
+
+Règles de validation :
+
+
+Niveau de confiance minimum :
+
+
+Conditions de rejet :
+
+
+Méthode de confirmation :
+
+
+Incident généré :
+
+
+Données enregistrées :
+
+
+________________
+
+
+3. NIVEAUX DE RECONNAISSANCE
+SafeSite utilisera plusieurs niveaux d'analyse.
+Niveau 1 — Détection d'objet
+Le système identifie les éléments visibles.
+Exemple :
+PERSON
+HELMET
+VEST
+FIRE
+SMOKE
+VEHICLE
+
+
+Sortie simplifiée :
+{
+  "object": "person",
+  "confidence": 0.94,
+  "bbox": [120, 80, 240, 400]
+}
+
+
+________________
+
+
+Niveau 2 — Association des objets
+Le système doit déterminer quels objets appartiennent à quelle personne ou situation.
+Exemple :
+PERSON #1
+   ├── HELMET
+   └── VEST
+
+
+PERSON #2
+   ├── HELMET
+   └── NO VEST DETECTED
+
+
+Cette étape est essentielle.
+La simple présence d'un casque dans une image ne signifie pas que toutes les personnes portent un casque.
+________________
+
+
+Niveau 3 — Analyse spatiale
+Le système calcule les relations entre les objets.
+Exemples :
+PERSON ↔ FIRE
+PERSON ↔ VEHICLE
+PERSON ↔ MACHINE
+PERSON ↔ LADDER
+
+
+Questions :
+* La personne est-elle proche du danger ?
+* Le casque est-il associé à la personne ?
+* La personne est-elle dans une zone virtuelle ?
+* La distance de sécurité est-elle respectée ?
+________________
+
+
+Niveau 4 — Analyse temporelle
+Certaines situations nécessitent plusieurs images.
+Exemple :
+T0 : PERSON debout
+T1 : changement rapide de position
+T2 : PERSON au sol
+T3 : toujours au sol
+
+
+Résultat potentiel :
+POSSIBLE_FALL
+
+
+________________
+
+
+Niveau 5 — Analyse contextuelle
+Les objets seuls ne permettent pas toujours de comprendre la situation.
+Exemple :
+PERSON
++
+LADDER
+
+
+Cela peut correspondre à :
+* une personne transportant une échelle ;
+* une personne travaillant sur une échelle ;
+* une échelle inutilisée à proximité.
+Une analyse contextuelle supplémentaire est alors nécessaire.
+________________
+
+
+4. SPÉCIFICATION — PPE-01 : MISSING_HELMET
+4.1 Objectif
+Détecter une personne présente dans une zone où le casque est obligatoire et pour laquelle aucun casque associé n'est détecté.
+________________
+
+
+Ce que la caméra doit voir
+La caméra doit disposer d'une vue suffisamment claire de :
+* la personne ;
+* la partie supérieure du corps ;
+* la tête.
+________________
+
+
+Objets à détecter
+PERSON
+HELMET
+
+
+________________
+
+
+Données complémentaires
+zone_id
+helmet_required
+timestamp
+confidence
+
+
+________________
+
+
+Analyse spatiale
+Le système doit vérifier si le casque détecté se trouve dans la zone de la tête de la personne.
+Exemple :
+PERSON #1
+Bounding box :
+[x1, y1, x2, y2]
+
+
+HEAD REGION :
+partie supérieure de PERSON
+
+
+HELMET :
+doit intersecter ou être proche de HEAD REGION
+
+
+________________
+
+
+Logique
+PERSON détectée
+↓
+Tête suffisamment visible ?
+   ├── NON → aucune conclusion
+   └── OUI
+          ↓
+     HELMET associé ?
+       ├── OUI → CONFORME
+       └── NON
+              ↓
+       Casque obligatoire ?
+         ├── NON → aucune violation
+         └── OUI
+                ↓
+        SUSPECTED_MISSING_HELMET
+
+
+________________
+
+
+Méthode de confirmation
+Le système ne déclenche pas immédiatement l'incident sur une seule image.
+Exemple :
+Frame 1 → casque absent
+Frame 2 → casque absent
+Frame 3 → casque absent
+
+
+Si le nombre de confirmations atteint le seuil :
+MISSING_HELMET
+
+
+________________
+
+
+Conditions de rejet
+Aucune violation ne doit être créée si :
+* la tête est cachée ;
+* la personne est trop loin ;
+* la personne est partiellement hors image ;
+* l'image est trop floue ;
+* la confiance de détection est insuffisante.
+________________
+
+
+Sortie
+{
+  "incident_id": "PPE-01",
+  "type": "MISSING_HELMET",
+  "person_id": "temporary_track_id",
+  "confidence": 0.91,
+  "confirmed_frames": 3,
+  "status": "CONFIRMED"
+}
+
+
+________________
+
+
+5. SPÉCIFICATION — PPE-02 : MISSING_SAFETY_VEST
+Objectif
+Identifier une personne présente dans une zone nécessitant un gilet de sécurité sans gilet associé détecté.
+Objets
+PERSON
+SAFETY_VEST
+
+
+Zone d'observation
+Le torse doit être visible.
+PERSON
+↓
+UPPER_BODY_REGION
+↓
+SAFETY_VEST ?
+
+
+Logique
+PERSON détectée
+↓
+Torse visible ?
+↓
+SAFETY_VEST associé ?
+↓
+NON
+↓
+VEST obligatoire dans cette zone ?
+↓
+OUI
+↓
+SUSPECTED_MISSING_VEST
+
+
+Confirmation
+La violation doit être observée sur plusieurs images ou pendant une durée minimale.
+________________
+
+
+6. SPÉCIFICATION — PPE-03 : MISSING_GLOVES
+Objectif
+Détecter l'absence de gants dans une situation où leur port est obligatoire.
+Objets
+PERSON
+HAND / HAND REGION
+GLOVES
+
+
+Problème technique
+Les mains sont petites et souvent cachées.
+Le système ne doit donc pas conclure :
+GLOVE non détecté
+=
+GANTS ABSENTS
+
+
+La logique doit être :
+MAINS suffisamment visibles
++
+GLOVES non détectés
++
+activité ou zone nécessitant des gants
+=
+POSSIBLE_MISSING_GLOVES
+
+
+Une confiance renforcée ou une validation supplémentaire peut être nécessaire.
+________________
+
+
+7. SPÉCIFICATION — PPE-05 : MISSING_HARNESS
+Objectif
+Identifier une personne en situation de travail en hauteur sans harnais détecté.
+Objets possibles
+PERSON
+HARNESS
+LADDER
+SCAFFOLDING
+STRUCTURE
+
+
+Données complémentaires
+height_context
+work_area
+harness_required
+
+
+Logique
+PERSON
++
+Contexte de hauteur
+↓
+HARNESS détecté ?
+   ├── OUI → OK
+   └── NON
+         ↓
+HARNESS obligatoire ?
+         ↓
+OUI
+         ↓
+SUSPECTED_MISSING_HARNESS
+
+
+________________
+
+
+8. SPÉCIFICATION — HAZ-01 : FIRE_DETECTED
+Objectif
+Détecter visuellement la présence de feu ou de flammes.
+Objet
+FIRE
+
+
+Données nécessaires
+confidence
+bounding_box
+frame_id
+timestamp
+
+
+Validation
+Le feu peut produire des faux positifs à cause :
+* de reflets ;
+* de lumières ;
+* de certaines couleurs ;
+* de sources lumineuses.
+Le système doit donc utiliser :
+Détection image
++
+Confirmation sur plusieurs images
+
+
+Exemple :
+Frame 1 → FIRE 0.82
+Frame 2 → FIRE 0.89
+Frame 3 → FIRE 0.91
+
+
+↓
+FIRE_CONFIRMED
+
+
+________________
+
+
+9. SPÉCIFICATION — HAZ-02 : SMOKE_DETECTED
+Objectif
+Identifier la présence de fumée.
+Objet
+SMOKE
+
+
+Particularité
+La fumée peut être :
+* diffuse ;
+* transparente ;
+* rapide ;
+* confondue avec du brouillard, de la poussière ou des nuages.
+Une seule image peut être insuffisante.
+Le système devra privilégier :
+FRAME SEQUENCE
++
+Détection répétée
++
+Analyse du mouvement ou de l'évolution
+
+
+Résultat :
+SUSPECTED_SMOKE
+↓
+SMOKE_CONFIRMED
+
+
+________________
+
+
+10. SPÉCIFICATION — HAZ-03 : PERSON_NEAR_FIRE
+Objectif
+Identifier une personne exposée à proximité d'un feu.
+Objets
+PERSON
+FIRE
+
+
+Analyse spatiale
+Le système calcule une relation entre :
+Bounding Box PERSON
+↔
+Bounding Box FIRE
+
+
+Mais la distance en pixels ne représente pas toujours la distance réelle.
+Pour le MVP, une approximation visuelle peut être utilisée :
+PERSON
++
+FIRE dans la même zone ou très proche
+=
+POSSIBLE_PERSON_NEAR_FIRE
+
+
+Les versions futures pourront utiliser une estimation de profondeur ou des capteurs complémentaires.
+Validation
+FIRE_CONFIRMED
++
+PERSON_DETECTED
++
+PROXIMITY_THRESHOLD
+=
+PERSON_NEAR_FIRE
+
+
+________________
+
+
+11. SPÉCIFICATION — HAZ-04 : UNPROTECTED_HOLE
+Objectif
+Identifier un trou, une excavation ou une ouverture présentant un risque et non protégée.
+Éléments possibles
+HOLE
+EXCAVATION
+OPENING
+BARRIER
+PERSON
+
+
+Analyse
+Le système doit distinguer :
+TROU + BARRIÈRE
+
+
+de :
+TROU SANS BARRIÈRE
+
+
+Ce cas peut nécessiter :
+* détection d'objet ;
+* segmentation ;
+* compréhension de scène.
+Sortie intermédiaire
+HOLE_DETECTED
+PROTECTION_NOT_DETECTED
+
+
+Puis :
+UNPROTECTED_HOLE
+
+
+________________
+
+
+12. SPÉCIFICATION — ZONE-01 : RESTRICTED_AREA_ENTRY
+Objectif
+Détecter une personne dans une zone interdite ou à accès contrôlé.
+Données possibles
+PERSON
+zone_id
+GPS
+virtual_boundary
+visual_marker
+authorization_status
+
+
+Méthodes possibles
+Méthode A — Zone virtuelle
+Image
+↓
+PERSON position
+↓
+Point dans une zone interdite ?
+
+
+Méthode B — Marqueur visuel
+Détection :
+PERSON
++
+RESTRICTED_ZONE_MARKER
+
+
+Méthode C — GPS
+GPS position
+↓
+Geofence
+↓
+RESTRICTED AREA
+
+
+________________
+
+
+13. SPÉCIFICATION — ZONE-02 : PERSON_NEAR_VEHICLE
+Objectif
+Identifier une personne trop proche d'un véhicule ou d'un équipement mobile.
+Objets
+PERSON
+VEHICLE
+
+
+Analyse
+PERSON BOX
+↔
+VEHICLE BOX
+
+
+Le système calcule une métrique de proximité.
+Pour éviter les faux positifs :
+Frame 1 → proximité
+Frame 2 → proximité
+Frame 3 → proximité
+
+
+Puis :
+PERSON_NEAR_VEHICLE
+
+
+________________
+
+
+14. SPÉCIFICATION — ZONE-03 : PERSON_NEAR_MACHINE
+Objets
+PERSON
+MACHINE
+
+
+Le système doit déterminer si la personne se trouve dans une zone dangereuse définie autour de la machine.
+Cette zone pourra être définie :
+* par distance ;
+* par zone virtuelle ;
+* par règle spécifique à chaque type de machine.
+________________
+
+
+15. SPÉCIFICATION — BEH-01 : UNSAFE_WORK_AT_HEIGHT
+Objectif
+Identifier une situation potentiellement dangereuse lors d'un travail en hauteur.
+Éléments
+PERSON
+LADDER / SCAFFOLD / ELEVATED_STRUCTURE
+HARNESS
+
+
+Analyse
+PERSON
++
+STRUCTURE ÉLEVÉE
++
+HARNESS absent
+
+
+Mais le système doit vérifier que la personne utilise réellement la structure.
+Cela peut nécessiter :
+Analyse sur plusieurs images
++
+Analyse spatiale
++
+Compréhension de scène
+
+
+________________
+
+
+16. SPÉCIFICATION — BEH-02 : PERSON_ON_GROUND
+Objectif
+Identifier une personne dont la position semble horizontale ou inhabituelle.
+Objet principal
+PERSON
+
+
+Analyse
+Le système peut utiliser :
+* orientation de la boîte de détection ;
+* pose estimation ;
+* relation avec le sol ;
+* séquence temporelle.
+Exemple :
+T0 → PERSON debout
+T1 → changement de position
+T2 → PERSON horizontale
+T3 → toujours horizontale
+
+
+Résultat :
+PERSON_ON_GROUND
+
+
+________________
+
+
+17. SPÉCIFICATION — BEH-03 : POSSIBLE_FALL
+Objectif
+Identifier une chute suspectée.
+Une seule image ne suffit pas.
+Le système doit observer une transition.
+PERSON_UPRIGHT
+↓
+RAPID_POSITION_CHANGE
+↓
+PERSON_ON_GROUND
+↓
+IMMOBILITY
+
+
+Cela produit :
+POSSIBLE_FALL
+
+
+________________
+
+
+18. MATRICE INCIDENT → DONNÉES NÉCESSAIRES
+Incident
+	Objets principaux
+	Spatial
+	Temporel
+	Contexte
+	MISSING_HELMET
+	Person, Helmet
+	Oui
+	Optionnel
+	Zone HSE
+	MISSING_VEST
+	Person, Vest
+	Oui
+	Optionnel
+	Zone HSE
+	MISSING_GLOVES
+	Person, Hands, Gloves
+	Oui
+	Optionnel
+	Activité
+	MISSING_HARNESS
+	Person, Harness
+	Oui
+	Optionnel
+	Travail en hauteur
+	FIRE_DETECTED
+	Fire
+	Non
+	Oui
+	Optionnel
+	SMOKE_DETECTED
+	Smoke
+	Non
+	Oui
+	Environnement
+	PERSON_NEAR_FIRE
+	Person, Fire
+	Oui
+	Oui
+	Danger
+	UNPROTECTED_HOLE
+	Hole, Barrier
+	Oui
+	Non
+	Zone
+	RESTRICTED_AREA_ENTRY
+	Person
+	Oui
+	Oui
+	Geofence
+	PERSON_NEAR_VEHICLE
+	Person, Vehicle
+	Oui
+	Oui
+	Distance
+	UNSAFE_WORK_AT_HEIGHT
+	Person, Structure
+	Oui
+	Oui
+	Scène
+	PERSON_ON_GROUND
+	Person
+	Oui
+	Oui
+	Pose
+	POSSIBLE_FALL
+	Person
+	Oui
+	Oui
+	Mouvement
+	________________
+
+
+19. STRATÉGIE DE RÉDUCTION DES FAUSSES ALERTES
+SafeSite ne doit pas générer une alerte critique à partir d'une seule détection brute.
+Le principe général sera :
+DÉTECTION
++
+CONFIANCE
++
+VISIBILITÉ
++
+CONTEXTE
++
+CONFIRMATION TEMPORELLE
+=
+INCIDENT FIABLE
+
+
+Exemple :
+Frame 1
+Helmet absent → 0.87
+
+
+Frame 2
+Helmet absent → 0.91
+
+
+Frame 3
+Helmet absent → 0.89
+
+
+Zone
+Helmet required → TRUE
+
+
+↓
+
+
+INCIDENT CONFIRMED
+
+
+________________
+
+
+20. FORMAT STANDARD D'UNE OBSERVATION IA
+Avant de créer un incident, le système produit une observation structurée.
+{
+  "frame_id": "frame_001245",
+  "timestamp": "2026-08-30T10:15:42Z",
+  "detections": [
+    {
+      "class": "person",
+      "confidence": 0.96,
+      "bbox": [120, 80, 400, 620],
+      "track_id": "person_001"
+    },
+    {
+      "class": "helmet",
+      "confidence": 0.91,
+      "bbox": [190, 90, 270, 150],
+      "associated_with": "person_001"
+    }
+  ]
+}
+
+
+________________
+
+
+21. SORTIE D'UN INCIDENT
+Lorsqu'une violation est confirmée :
+{
+  "incident_id": "PPE-01",
+  "incident_type": "MISSING_HELMET",
+  "severity": "HIGH",
+  "risk_score": 70,
+  "confidence": 0.91,
+  "person_track_id": "person_001",
+  "zone_id": "ZONE_B",
+  "timestamp": "2026-08-30T10:15:42Z",
+  "status": "CONFIRMED",
+  "evidence": {
+    "frames": [
+      "frame_001243",
+      "frame_001244",
+      "frame_001245"
+    ]
+  }
+}
+
+
+________________
+
+
+22. RÉSULTAT DU DOCUMENT
+À la fin de ce document, chaque incident possède une réponse technique claire :
+QUE VOIT LA CAMÉRA ?
+        ↓
+QUELS OBJETS DOIVENT ÊTRE DÉTECTÉS ?
+        ↓
+QUELLE RELATION DOIT ÊTRE ANALYSÉE ?
+        ↓
+UNE ANALYSE TEMPORELLE EST-ELLE NÉCESSAIRE ?
+        ↓
+QUEL CONTEXTE HSE EST NÉCESSAIRE ?
+        ↓
+COMMENT CONFIRMER L'INCIDENT ?
+
+
+Cette spécification devient la base directe pour la construction des datasets et le choix des modèles IA.
+________________
+
+
+23. PROCHAINE ÉTAPE
+DOCUMENT 04 — STRATÉGIE DATASET
+Le prochain document devra définir :
+1. Les datasets publics à utiliser ;
+2. Les classes finales du modèle ;
+3. Les données spécifiques à collecter pour SafeSite ;
+4. La structure des images et annotations ;
+5. Les règles de qualité des données ;
+6. Les outils d'annotation ;
+7. La stratégie de fusion des datasets ;
+8. La séparation Train / Validation / Test ;
+9. La stratégie d'augmentation des données ;
+10. Le dataset terrain SafeSite RDC.
+La chaîne de construction devient donc :
+DOCUMENT 01
+Cas d'usage IA
+        ↓
+DOCUMENT 02
+Taxonomie des risques
+        ↓
+DOCUMENT 03
+Spécification des détections
+        ↓
+DOCUMENT 04
+Stratégie Dataset
+        ↓
+DOCUMENT 05
+Choix et optimisation des modèles IA offline

@@ -1,0 +1,1577 @@
+﻿DOCUMENT 10 — PLAN DE VALIDATION IA
+Version : 1.0
+Statut : Spécification de validation et de tests
+Composant : Validation des modèles IA, règles HSE et performances terrain
+________________
+
+
+1. OBJECTIF DU PLAN DE VALIDATION
+Le plan de validation IA a pour objectif de vérifier que SafeSite fonctionne correctement dans des conditions réelles.
+La validation doit répondre aux questions suivantes :
+* L'IA détecte-t-elle correctement les dangers ?
+* Combien de vrais incidents sont détectés ?
+* Combien d'incidents sont manqués ?
+* Combien de fausses alertes sont générées ?
+* Le système fonctionne-t-il suffisamment rapidement ?
+* Le Raspberry Pi supporte-t-il la charge ?
+* Le système continue-t-il à fonctionner sans Internet ?
+* Les alertes sont-elles déclenchées au bon niveau de risque ?
+* Le comportement observé sur le terrain correspond-il aux résultats obtenus en laboratoire ?
+L'objectif final est de mesurer :
+PRÉCISION
++
+FIABILITÉ
++
+VITESSE
++
+FAUSSES ALERTES
++
+ROBUSTESSE TERRAIN
+
+
+________________
+
+
+2. PHILOSOPHIE DE VALIDATION
+SafeSite ne doit pas être validé uniquement avec une métrique unique.
+Par exemple :
+Accuracy = 95 %
+
+
+ne suffit pas à dire que le système est fiable.
+Un modèle peut avoir une bonne accuracy globale tout en ratant un incident critique.
+Exemple :
+1000 images
+
+
+950 images sans danger correctement classifiées
+45 incidents correctement détectés
+5 incidents critiques non détectés
+
+
+L'accuracy semble élevée.
+Mais les :
+5 INCIDENTS MANQUÉS
+
+
+peuvent être très graves.
+La validation doit donc mesurer séparément :
+TRUE POSITIVES
+FALSE POSITIVES
+FALSE NEGATIVES
+TRUE NEGATIVES
+
+
+________________
+
+
+3. DÉFINITIONS PRINCIPALES
+3.1 True Positive — TP
+Un danger existe.
+SafeSite le détecte correctement.
+RÉALITÉ
+
+
+PERSONNE SANS CASQUE
+          ↓
+SAFE SITE
+          ↓
+ALERTE MISSING_HELMET
+
+
+Résultat :
+TRUE POSITIVE
+
+
+________________
+
+
+3.2 False Positive — FP
+SafeSite déclenche une alerte alors qu'il n'y a pas réellement de danger.
+Exemple :
+IMAGE
+
+
+Travailleur porte un casque
+          ↓
+SAFE SITE
+          ↓
+"CASQUE ABSENT"
+
+
+Résultat :
+FALSE POSITIVE
+
+
+C'est une fausse alerte.
+________________
+
+
+3.3 False Negative — FN
+Un danger existe mais SafeSite ne le détecte pas.
+TRAVAILLEUR SANS CASQUE
+          ↓
+SAFE SITE
+          ↓
+AUCUNE ALERTE
+
+
+Résultat :
+FALSE NEGATIVE
+
+
+Pour SafeSite, les False Negatives doivent être considérés comme particulièrement importants pour les incidents graves.
+________________
+
+
+3.4 True Negative — TN
+Aucun danger n'est présent.
+Le système ne déclenche aucune alerte.
+SITUATION NORMALE
+        ↓
+SAFE SITE
+        ↓
+NO ALERT
+
+
+Résultat :
+TRUE NEGATIVE
+
+
+________________
+
+
+4. MATRICE DE CONFUSION
+Pour chaque type d'incident, les résultats doivent être enregistrés.
+Réalité / Décision IA
+	Danger détecté
+	Danger non détecté
+	Danger réellement présent
+	True Positive
+	False Negative
+	Danger réellement absent
+	False Positive
+	True Negative
+	Exemple pour :
+MISSING_HELMET
+
+
+Résultat
+	Nombre
+	True Positive
+	85
+	False Positive
+	8
+	False Negative
+	7
+	True Negative
+	900
+	Ces données permettent ensuite de calculer les performances.
+________________
+
+
+5. MÉTRIQUES DE VALIDATION
+5.1 Precision
+La Precision répond à la question :
+Lorsque SafeSite déclenche une alerte, combien de fois cette alerte est-elle réellement correcte ?
+Formule :
+PRECISION =
+
+
+TP
+────────────
+TP + FP
+
+
+Une faible precision signifie :
+TROP DE FAUSSES ALERTES
+
+
+________________
+
+
+6. RECALL
+Le Recall répond à la question :
+Parmi les vrais incidents présents, combien SafeSite réussit-il à détecter ?
+Formule :
+RECALL =
+
+
+TP
+────────────
+TP + FN
+
+
+Une faible valeur signifie :
+TROP D'INCIDENTS MANQUÉS
+
+
+Pour SafeSite, le Recall est particulièrement important pour :
+HIGH
++
+CRITICAL
+
+
+________________
+
+
+7. F1 SCORE
+Le F1 Score permet d'équilibrer :
+PRECISION
++
+RECALL
+
+
+Formule :
+F1 =
+
+
+2 × Precision × Recall
+───────────────────────
+Precision + Recall
+
+
+________________
+
+
+8. MÉTRIQUES PAR TYPE D'INCIDENT
+Les performances ne doivent pas être mesurées uniquement globalement.
+SafeSite doit produire des résultats séparés pour chaque incident.
+Exemple :
+Incident
+	Precision
+	Recall
+	F1
+	Missing Helmet
+	92 %
+	94 %
+	93 %
+	Missing Vest
+	90 %
+	88 %
+	89 %
+	Fire
+	96 %
+	98 %
+	97 %
+	Smoke
+	85 %
+	90 %
+	87 %
+	Restricted Zone
+	91 %
+	89 %
+	90 %
+	Les chiffres ci-dessus sont uniquement des exemples de format de rapport et ne constituent pas encore les résultats réels de SafeSite.
+________________
+
+
+9. OBJECTIFS DE PERFORMANCE POUR LE MVP
+Les seuils définitifs devront être validés avec les responsables HSE du projet.
+Pour le MVP, une cible de validation peut être définie.
+Incident
+	Objectif Recall
+	Objectif Precision
+	Casque absent
+	≥ 90 %
+	≥ 85 %
+	Gilet absent
+	≥ 85 %
+	≥ 85 %
+	Feu
+	≥ 95 %
+	≥ 90 %
+	Fumée
+	≥ 90 %
+	≥ 80 %
+	Zone interdite
+	≥ 90 %
+	≥ 85 %
+	Travail dangereux
+	À valider par scénario
+	À valider par scénario
+	Les incidents CRITICAL doivent privilégier la détection des vrais dangers, tout en maintenant les fausses alertes à un niveau acceptable.
+________________
+
+
+10. VALIDATION DE YOLO
+YOLO doit être testé séparément.
+Le protocole :
+DATASET DE TEST
+       ↓
+YOLO
+       ↓
+PREDICTIONS
+       ↓
+COMPARAISON AVEC ANNOTATIONS
+       ↓
+METRICS
+
+
+Les mesures à enregistrer :
+PRECISION
+
+
+RECALL
+
+
+F1 SCORE
+
+
+mAP
+
+
+FALSE POSITIVES
+
+
+FALSE NEGATIVES
+
+
+INFERENCE TIME
+
+
+________________
+
+
+11. VALIDATION DES CLASSES
+Chaque classe doit être testée.
+Exemple :
+PERSON
+HELMET
+SAFETY_VEST
+FIRE
+SMOKE
+VEHICLE
+LADDER
+
+
+Pour chaque classe :
+CLASS
+   ↓
+NUMBER OF TEST IMAGES
+   ↓
+TP
+FP
+FN
+TN
+   ↓
+PRECISION
+RECALL
+F1
+
+
+________________
+
+
+12. VALIDATION DE LA DÉTECTION DES EPI
+Les tests doivent couvrir différentes situations.
+Casque
+Tester :
+* casque correctement porté ;
+* casque absent ;
+* casque tenu dans la main ;
+* casque posé au sol ;
+* casque partiellement visible ;
+* plusieurs travailleurs ;
+* travailleur de dos ;
+* travailleur partiellement caché.
+Le système ne doit pas simplement détecter :
+HELMET IN IMAGE
+
+
+Il doit, lorsque l'architecture le permet, déterminer :
+HELMET ASSOCIATED
+WITH PERSON ?
+
+
+________________
+
+
+13. VALIDATION DU FEU ET DE LA FUMÉE
+Les tests doivent inclure :
+SMALL FIRE
+
+
+LARGE FIRE
+
+
+DISTANT FIRE
+
+
+PARTIAL FIRE
+
+
+ainsi que des situations pouvant produire de fausses alertes :
+* lumière orange ;
+* reflets ;
+* soudure ;
+* soleil ;
+* poussière ;
+* vapeur ;
+* fumée non dangereuse.
+L'objectif est de mesurer les cas où l'IA confond une situation normale avec :
+FIRE
+ou
+SMOKE
+
+
+________________
+
+
+14. VALIDATION DE CLIP / MODÈLE DE COMPRÉHENSION DE SCÈNE
+Le modèle de compréhension de scène doit être testé avec un ensemble d'images indépendantes du dataset d'entraînement.
+Exemple :
+IMAGE
+   ↓
+CLIP
+   ↓
+COMPARE WITH PROMPTS
+
+
+Prompts possibles :
+"un travailleur porte correctement ses équipements de protection"
+
+
+"un travailleur ne porte pas de casque"
+
+
+"un travailleur effectue un travail dangereux"
+
+
+"un trou de chantier non protégé"
+
+
+"une personne travaille en hauteur sans protection"
+
+
+Pour chaque image :
+GROUND TRUTH
+
+
+est comparé avec :
+TOP CLIP PREDICTION
+
+
+Les résultats doivent permettre de mesurer :
+* précision des prompts ;
+* robustesse selon la lumière ;
+* robustesse selon l'angle ;
+* confusion entre situations ;
+* capacité à reconnaître le contexte.
+________________
+
+
+15. VALIDATION DES RÈGLES HSE
+Les modèles IA ne sont pas les seuls composants à tester.
+Le Rule Engine doit également être validé.
+Exemple :
+INPUT
+
+
+PERSON = TRUE
+
+
+HELMET = FALSE
+
+
+ZONE = CONSTRUCTION
+
+
+HELMET_REQUIRED = TRUE
+
+
+Résultat attendu :
+INCIDENT
+
+
+MISSING_HELMET
+
+
+Chaque règle doit disposer de tests.
+Structure :
+INPUT
+   ↓
+RULE
+   ↓
+EXPECTED OUTPUT
+
+
+Exemple :
+{
+  "input": {
+    "person_detected": true,
+    "helmet_detected": false,
+    "zone": "CONSTRUCTION"
+  },
+
+
+  "expected": {
+    "incident": "MISSING_HELMET"
+  }
+}
+
+
+________________
+
+
+16. VALIDATION DU RISK ENGINE
+Le Risk Engine doit être testé indépendamment de YOLO.
+Exemple :
+INCIDENT
+
+
+MISSING_HELMET
+
+
+Entrée :
+BASE RISK = 60
+
+
+ZONE = +15
+
+
+ACTIVITY = +10
+
+
+TEMPORAL = +5
+
+
+Résultat attendu :
+FINAL SCORE = 90
+
+
+LEVEL = CRITICAL
+
+
+Le test vérifie :
+EXPECTED SCORE
+=
+ACTUAL SCORE
+
+
+________________
+
+
+17. TEST DES SEUILS
+Les limites entre les niveaux doivent être testées.
+24 → INFO
+
+
+25 → MEDIUM
+
+
+49 → MEDIUM
+
+
+50 → HIGH
+
+
+74 → HIGH
+
+
+75 → CRITICAL
+
+
+Le système doit correctement traiter les valeurs limites.
+________________
+
+
+18. VALIDATION DU ALERT ENGINE
+Le Alert Engine doit vérifier :
+RISK LEVEL
+      ↓
+EXPECTED ACTION
+
+
+Exemple :
+INFO
+
+
+Résultat attendu :
+LOG ONLY
+
+
+Exemple :
+HIGH
+
+
+Résultat attendu :
+VIBRATION
+
+
+SAVE IMAGE
+
+
+NOTIFY SUPERVISOR
+
+
+Exemple :
+CRITICAL
+
+
+Résultat attendu :
+STRONG VIBRATION
+
+
+SOUND ALERT
+
+
+SAVE IMAGE
+
+
+NOTIFY SUPERVISOR
+
+
+GPS IF AVAILABLE
+
+
+________________
+
+
+19. TEST DES FAUSSES ALERTES
+Les fausses alertes constituent un indicateur essentiel.
+Une fausse alerte peut provoquer :
+PERTE DE CONFIANCE
+
+
+Si SafeSite alerte trop souvent sans raison :
+UTILISATEUR
+       ↓
+IGNORE ALERT
+
+
+Le phénomène devient :
+ALERT FATIGUE
+
+
+Le système doit donc mesurer :
+FALSE ALERT RATE
+
+
+Exemple :
+100 ALERTES
+
+
+85 vraies
+
+
+15 fausses
+
+
+Résultat :
+FALSE ALERT RATE = 15 %
+
+
+________________
+
+
+20. TEST DES INCIDENTS MANQUÉS
+Les incidents manqués doivent être analysés avec une priorité particulière.
+Exemple :
+100 travailleurs réellement sans casque
+
+
+SafeSite détecte 92
+
+
+SafeSite manque 8
+
+
+Résultat :
+RECALL = 92 %
+
+
+Chaque False Negative doit être catégorisé.
+Exemple :
+FALSE NEGATIVE REASON
+
+
+01 — Casque caché
+02 — Faible luminosité
+03 — Mauvais angle
+04 — Personne trop éloignée
+05 — Occlusion
+06 — Qualité image insuffisante
+
+
+________________
+
+
+21. TEST DES CONDITIONS TERRAIN
+Le système doit être testé dans différentes conditions.
+DAY
+
+
+NIGHT
+
+
+LOW LIGHT
+
+
+INDOOR
+
+
+OUTDOOR
+
+
+DUST
+
+
+RAIN
+
+
+MULTIPLE WORKERS
+
+
+PARTIAL OCCLUSION
+
+
+MOVING SUBJECT
+
+
+Chaque condition doit être enregistrée dans le dataset de validation.
+________________
+
+
+22. TEST DES ANGLES CAMÉRA
+Le système porté ou utilisé sur le terrain peut observer les travailleurs sous différents angles.
+Tester :
+FACE
+
+
+BACK
+
+
+SIDE
+
+
+TOP VIEW
+
+
+LOW ANGLE
+
+
+DISTANT VIEW
+
+
+L'objectif est de mesurer :
+À partir de quelle distance et sous quelles conditions la détection devient insuffisante.
+________________
+
+
+23. TEST DE PERFORMANCE SUR RASPBERRY PI
+Le modèle ne doit pas être validé uniquement sur un ordinateur puissant.
+Les performances doivent être mesurées directement sur le matériel cible.
+Mesures :
+INFERENCE TIME
+
+
+FPS
+
+
+CPU USAGE
+
+
+RAM USAGE
+
+
+TEMPERATURE
+
+
+MODEL SIZE
+
+
+STORAGE
+
+
+Architecture :
+CAMERA FRAME
+      ↓
+PREPROCESSING
+      ↓
+YOLO
+      ↓
+CLIP IF REQUIRED
+      ↓
+RULE ENGINE
+      ↓
+RISK ENGINE
+      ↓
+ALERT
+
+
+Le temps total doit être mesuré.
+________________
+
+
+24. MESURE DE LA LATENCE
+La latence complète est :
+CAPTURE TIME
++
+TRANSFER TIME
++
+YOLO TIME
++
+SCENE ANALYSIS TIME
++
+RULE ENGINE TIME
++
+RISK ENGINE TIME
++
+ALERT TIME
+
+
+Exemple :
+IMAGE CAPTURE       100 ms
+
+
+TRANSFER            200 ms
+
+
+YOLO                300 ms
+
+
+CLIP                500 ms
+
+
+RULE ENGINE          10 ms
+
+
+RISK ENGINE          5 ms
+
+
+ALERT                50 ms
+
+
+────────────────────────
+
+
+TOTAL              1165 ms
+
+
+Le résultat est enregistré comme :
+END-TO-END LATENCY
+
+
+________________
+
+
+25. OBJECTIFS DE PERFORMANCE DU MVP
+Les objectifs doivent être adaptés après les premiers tests sur le matériel réel.
+Pour le MVP, nous pouvons définir des catégories :
+Performance
+	Cible
+	Détection critique locale
+	Aussi rapide que possible
+	Rule Engine
+	Très faible latence
+	Risk Engine
+	Très faible latence
+	Alert Engine
+	Immédiat après décision
+	Fonctionnement offline
+	Obligatoire
+	Synchronisation
+	Dès que la connexion est disponible
+	Les valeurs numériques définitives doivent être établies après benchmark du Raspberry Pi, du modèle choisi et de la qualité réelle des images reçues du XIAO ESP32-S3 Sense.
+________________
+
+
+26. TEST DE STABILITÉ
+Le système doit fonctionner sur une longue période.
+Exemple :
+1 HEURE
+
+
+puis :
+4 HEURES
+
+
+puis :
+8 HEURES
+
+
+Mesurer :
+CPU
+
+
+RAM
+
+
+TEMPERATURE
+
+
+DISK USAGE
+
+
+NUMBER OF ERRORS
+
+
+CRASHES
+
+
+MODEL FAILURES
+
+
+Le système ne doit pas présenter une augmentation incontrôlée de la mémoire.
+________________
+
+
+27. TEST OFFLINE
+SafeSite doit être testé sans connexion Internet.
+INTERNET = OFF
+
+
+Le système doit continuer à :
+CAPTURE IMAGE
+
+
+RUN YOLO
+
+
+RUN LOCAL ANALYSIS
+
+
+APPLY HSE RULES
+
+
+CALCULATE RISK
+
+
+TRIGGER LOCAL ALERT
+
+
+SAVE INCIDENT
+
+
+SAVE IMAGE
+
+
+Le système doit ensuite tester :
+INTERNET RETURNS
+        ↓
+SYNC QUEUE
+        ↓
+SEND PENDING ALERTS
+
+
+________________
+
+
+28. TEST DE RECONNEXION
+Scénario :
+10:00
+
+
+INTERNET OFF
+
+
+Trois incidents sont détectés.
+INC_001
+
+
+INC_002
+
+
+INC_003
+
+
+Ils sont stockés localement.
+Puis :
+10:15
+
+
+INTERNET ON
+
+
+Résultat attendu :
+SYNC
+
+
+INC_001
+
+
+INC_002
+
+
+INC_003
+
+
+Les données ne doivent pas être perdues ni dupliquées.
+________________
+
+
+29. TEST DE DÉDUPLICATION
+Scénario :
+PERSON WITHOUT HELMET
+
+
+FRAME 01
+FRAME 02
+FRAME 03
+FRAME 04
+FRAME 05
+
+
+Résultat attendu :
+ONE INCIDENT
+
+
+et non :
+FIVE INCIDENTS
+
+
+Le système doit tester :
+DETECTION
+
+
+DEDUPLICATION
+
+
+COOLDOWN
+
+
+ESCALATION
+
+
+________________
+
+
+30. TEST D'ESCALADE
+Scénario :
+00:00
+
+
+MISSING_HELMET
+
+
+SCORE = 40
+
+
+MEDIUM
+
+
+Après persistance :
+00:30
+
+
+SCORE = 60
+
+
+HIGH
+
+
+Puis apparition d'un facteur aggravant :
+02:00
+
+
+WORKING_AT_HEIGHT
+
+
+SCORE = 90
+
+
+CRITICAL
+
+
+Résultat attendu :
+MEDIUM ALERT
+       ↓
+HIGH ALERT
+       ↓
+CRITICAL ALERT
+
+
+Sans duplication excessive.
+________________
+
+
+31. TEST DE RÉSOLUTION
+Scénario :
+WORKER WITHOUT HELMET
+
+
+Puis :
+WORKER PUTS ON HELMET
+
+
+Le système doit observer plusieurs images sûres.
+SAFE FRAME 01
+
+
+SAFE FRAME 02
+
+
+SAFE FRAME 03
+
+
+SAFE FRAME 04
+
+
+SAFE FRAME 05
+
+
+Résultat :
+INCIDENT STATUS
+
+
+ACTIVE
+   ↓
+RESOLVED
+
+
+________________
+
+
+32. PLAN DE TEST PAR PHASE
+PHASE 1 — TEST UNITAIRE
+Tester séparément :
+YOLO
+
+
+CLIP / SCENE MODEL
+
+
+RULE ENGINE
+
+
+RISK ENGINE
+
+
+ALERT ENGINE
+
+
+________________
+
+
+PHASE 2 — TEST D'INTÉGRATION
+Tester :
+IMAGE
+↓
+YOLO
+↓
+RULE ENGINE
+↓
+RISK ENGINE
+↓
+ALERT
+
+
+________________
+
+
+PHASE 3 — TEST EN LABORATOIRE
+Créer volontairement des scénarios.
+Exemples :
+TRAVAILLEUR AVEC CASQUE
+
+
+TRAVAILLEUR SANS CASQUE
+
+
+TRAVAILLEUR AVEC GILET
+
+
+TRAVAILLEUR SANS GILET
+
+
+FEU SIMULÉ
+
+
+ZONE INTERDITE
+
+
+________________
+
+
+PHASE 4 — PILOTE TERRAIN
+Déployer SafeSite dans une zone réelle.
+Mesurer :
+REAL DETECTIONS
+
+
+FALSE ALERTS
+
+
+MISSED INCIDENTS
+
+
+LATENCY
+
+
+USER FEEDBACK
+
+
+SUPERVISOR FEEDBACK
+
+
+________________
+
+
+33. PROCESSUS DE COLLECTE DES ERREURS
+Chaque erreur doit devenir une donnée d'amélioration.
+FIELD INCIDENT
+      ↓
+SYSTEM ERROR ?
+      │
+ ┌────┴────┐
+ NO       YES
+          │
+          ▼
+     SAVE SAMPLE
+          ↓
+      ANALYSE
+          ↓
+     ERROR TYPE
+          ↓
+  DATA / MODEL / RULE
+          ↓
+       FIX
+          ↓
+      RETEST
+
+
+________________
+
+
+34. CATÉGORIES D'ERREURS
+Les erreurs doivent être classées.
+MODEL ERROR
+
+
+Exemple :
+HELMET PRESENT
+
+
+MODEL DID NOT DETECT
+
+
+________________
+
+
+RULE ERROR
+
+
+Exemple :
+HELMET ABSENT
+
+
+MODEL DETECTED CORRECTLY
+
+
+RULE DID NOT CREATE INCIDENT
+
+
+________________
+
+
+RISK ERROR
+
+
+Exemple :
+INCIDENT CORRECT
+
+
+BUT RISK LEVEL TOO LOW
+
+
+________________
+
+
+ALERT ERROR
+
+
+Exemple :
+CRITICAL RISK
+
+
+BUT NOTIFICATION NOT SENT
+
+
+________________
+
+
+35. REGISTRE DES TESTS
+Chaque test doit être enregistré.
+Structure :
+{
+  "test_id": "TEST_001",
+
+
+  "date": "2026-XX-XX",
+
+
+  "scenario": "WORKER_WITHOUT_HELMET",
+
+
+  "expected_result": {
+    "incident": "MISSING_HELMET",
+    "risk_level": "HIGH"
+  },
+
+
+  "actual_result": {
+    "incident": "MISSING_HELMET",
+    "risk_level": "HIGH"
+  },
+
+
+  "status": "PASS"
+}
+
+
+________________
+
+
+36. RAPPORT DE VALIDATION
+À la fin de chaque campagne de test, SafeSite doit produire un rapport.
+Exemple :
+SAFESITE AI VALIDATION REPORT
+
+
+TEST PERIOD:
+XX / XX / XXXX
+
+
+TOTAL TEST SCENARIOS:
+500
+
+
+TRUE POSITIVES:
+430
+
+
+FALSE POSITIVES:
+30
+
+
+FALSE NEGATIVES:
+20
+
+
+AVERAGE LATENCY:
+XXX ms
+
+
+SYSTEM UPTIME:
+XX %
+
+
+STATUS:
+VALIDATED / NEEDS IMPROVEMENT
+
+
+________________
+
+
+37. CRITÈRES DE VALIDATION FINALE
+Un cas d'usage peut être considéré comme validé lorsque :
+✓ DATASET DE TEST DISPONIBLE
+
+
+✓ TESTS YOLO EFFECTUÉS
+
+
+✓ PRECISION MESURÉE
+
+
+✓ RECALL MESURÉ
+
+
+✓ FAUSSES ALERTES ANALYSÉES
+
+
+✓ FALSE NEGATIVES ANALYSÉS
+
+
+✓ RÈGLES HSE TESTÉES
+
+
+✓ RISK ENGINE TESTÉ
+
+
+✓ ALERT ENGINE TESTÉ
+
+
+✓ TEST OFFLINE RÉUSSI
+
+
+✓ TEST TERRAIN EFFECTUÉ
+
+
+✓ RÉSULTATS DOCUMENTÉS
+
+
+________________
+
+
+38. TABLEAU DE BORD DE VALIDATION RECOMMANDÉ
+Pour chaque incident, SafeSite doit pouvoir produire un tableau de suivi.
+Incident
+	Precision
+	Recall
+	False Alerts
+	Missed Incidents
+	Latence
+	Statut
+	Missing Helmet
+	XX %
+	XX %
+	XX
+	XX
+	XX ms
+	Test
+	Missing Vest
+	XX %
+	XX %
+	XX
+	XX
+	XX ms
+	Test
+	Fire
+	XX %
+	XX %
+	XX
+	XX
+	XX ms
+	Test
+	Smoke
+	XX %
+	XX %
+	XX
+	XX
+	XX ms
+	Test
+	Restricted Zone
+	XX %
+	XX %
+	XX
+	XX
+	XX ms
+	Test
+	Work at Height
+	XX %
+	XX %
+	XX
+	XX
+	XX ms
+	Test
+	________________
+
+
+39. CYCLE D'AMÉLIORATION CONTINUE
+Le système doit suivre une boucle d'amélioration.
+DEPLOY
+   ↓
+DETECT
+   ↓
+MEASURE
+   ↓
+ANALYZE ERRORS
+   ↓
+COLLECT NEW DATA
+   ↓
+ANNOTATE
+   ↓
+RETRAIN / UPDATE
+   ↓
+VALIDATE
+   ↓
+REDEPLOY
+
+
+Les erreurs du terrain deviennent progressivement :
+NOUVELLES DONNÉES D'ENTRAÎNEMENT
+
+
+Cette approche permet à SafeSite de devenir progressivement plus adapté :
+* aux conditions locales ;
+* aux environnements industriels ciblés ;
+* aux équipements réellement utilisés ;
+* aux conditions de lumière ;
+* aux pratiques de sécurité observées sur le terrain.
+________________
+
+
+40. CONCLUSION
+Le Plan de Validation IA permet de vérifier l'ensemble de la chaîne SafeSite.
+IMAGE
+  ↓
+AI MODEL
+  ↓
+DETECTION
+  ↓
+RULE ENGINE
+  ↓
+RISK ENGINE
+  ↓
+ALERT ENGINE
+  ↓
+USER / SUPERVISOR
+
+
+La validation ne doit pas poser uniquement la question :
+« Est-ce que le modèle est précis ? »
+Elle doit également répondre :
+« Est-ce que SafeSite détecte les vrais dangers ? »
+« Combien de dangers sont manqués ? »
+« Combien de fausses alertes sont générées ? »
+« Combien de temps faut-il entre la détection et l'alerte ? »
+« Le système fonctionne-t-il réellement sans Internet ? »
+« Le système reste-t-il fiable dans les conditions réelles du terrain ? »
+________________
+
+
+RÉSUMÉ DU DOCUMENT
+La validation SafeSite repose sur cinq dimensions principales :
+1. ACCURACY / DETECTION QUALITY
+
+
+2. FALSE POSITIVES
+
+
+3. FALSE NEGATIVES
+
+
+4. LATENCY & PERFORMANCE
+
+
+5. REAL FIELD VALIDATION
+
+
+Le principe final est :
+Un modèle performant en laboratoire n'est pas automatiquement un système fiable sur le terrain.
+SafeSite devra donc être validé à trois niveaux :
+LABORATOIRE
+      ↓
+PILOTE CONTRÔLÉ
+      ↓
+TERRAIN RÉEL
+
+
+PROCHAINE ÉTAPE
+DOCUMENT 11 — Plan d'implémentation IA du MVP
+Ce document pourra transformer tous les documents précédents en plan de développement concret, avec :
+PHASE 1
+Installation de l'environnement
+        ↓
+PHASE 2
+Dataset et premières classes
+        ↓
+PHASE 3
+YOLO offline sur Raspberry Pi
+        ↓
+PHASE 4
+Rule Engine
+        ↓
+PHASE 5
+Risk Engine
+        ↓
+PHASE 6
+Alert Engine
+        ↓
+PHASE 7
+Tests terrain
+
+
+L'objectif sera d'avoir une roadmap technique précise pour construire réellement le MVP SafeSite, étape par étape, module par module.

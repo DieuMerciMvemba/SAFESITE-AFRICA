@@ -1,0 +1,269 @@
+﻿DOCUMENT 01 — Définition des cas d’usage IA
+Je propose les 5 familles suivantes.
+🦺 FAMILLE 1 — CONTRÔLE DES ÉQUIPEMENTS DE PROTECTION INDIVIDUELLE
+Objectif
+Vérifier automatiquement si les personnes présentes portent les équipements requis.
+Cas d'usage initiaux
+ID
+	Incident
+	Exemple
+	PPE-01
+	Casque absent
+	Ouvrier sur chantier sans casque
+	PPE-02
+	Gilet absent
+	Travailleur sans gilet haute visibilité
+	PPE-03
+	Gants absents
+	Travail manuel sans gants
+	PPE-04
+	Chaussures de sécurité absentes
+	Travailleur avec chaussures non adaptées
+	PPE-05
+	Harnais absent
+	Travail en hauteur sans harnais
+	PPE-06
+	EPI incomplets
+	Plusieurs protections manquantes
+	Logique
+IMAGE
+  ↓
+Détection de PERSON
+  ↓
+Détection des EPI visibles
+  ↓
+Comparaison avec les EPI obligatoires
+  ↓
+INCIDENT ou OK
+Exemple :
+PERSON = détectée
+HELMET = non détecté
+ZONE = chantier
+HELMET_REQUIRED = true
+
+
+→ PPE-01 : MISSING_HELMET
+________________
+
+
+🔥 FAMILLE 2 — DANGERS PHYSIQUES ET ENVIRONNEMENTAUX
+Objectif
+Détecter les dangers visibles dans l'environnement.
+Cas d'usage
+ID
+	Incident
+	HAZ-01
+	Feu détecté
+	HAZ-02
+	Fumée détectée
+	HAZ-03
+	Personne proche du feu
+	HAZ-04
+	Trou / excavation non protégée
+	HAZ-05
+	Obstacle dangereux
+	HAZ-06
+	Risque électrique visible
+	HAZ-07
+	Zone de travail encombrée
+	HAZ-08
+	Danger structurel visible
+	Exemple
+YOLO :
+PERSON = 0.95
+FIRE = 0.91
+
+
+Analyse spatiale :
+Distance PERSON ↔ FIRE = faible
+
+
+→ HAZ-03 : PERSON_NEAR_FIRE
+→ Risk Score = 95
+→ CRITICAL
+________________
+
+
+🚧 FAMILLE 3 — ZONES, PROXIMITÉ ET ACCÈS
+Objectif
+Détecter lorsqu'une personne ou un véhicule se trouve dans une situation spatiale dangereuse.
+Cas d'usage
+ID
+	Incident
+	ZONE-01
+	Personne dans une zone interdite
+	ZONE-02
+	Personne trop proche d'un véhicule
+	ZONE-03
+	Personne proche d'une machine dangereuse
+	ZONE-04
+	Entrée dans une zone à EPI obligatoire
+	ZONE-05
+	Présence non autorisée
+	ZONE-06
+	Distance de sécurité non respectée
+	Exemple
+PERSON détectée
+VEHICLE détecté
+
+
+Distance = trop faible
+
+
+→ ZONE-02
+→ DANGER : VEHICLE_PROXIMITY
+Cette famille nécessitera plus tard un module important : Spatial Risk Analysis.
+________________
+
+
+🪜 FAMILLE 4 — COMPORTEMENTS ET SITUATIONS DANGEREUSES
+Ici, on entre dans les situations où la simple détection d'objets ne suffit plus.
+Cas d'usage
+ID
+	Incident
+	BEH-01
+	Travail dangereux en hauteur
+	BEH-02
+	Personne au sol / possible chute
+	BEH-03
+	Position dangereuse
+	BEH-04
+	Utilisation dangereuse d'un équipement
+	BEH-05
+	Comportement à risque
+	BEH-06
+	Situation nécessitant une vérification humaine
+	Exemple
+PERSON
++
+LADDER
++
+Absence de HARNESS
+
+
+↓
+Analyse de scène
+
+
+"Une personne travaille en hauteur sans protection"
+Ici, nous pourrons utiliser :
+YOLO → analyse spatiale → modèle de compréhension de scène → règles HSE.
+Gemini reste un niveau optionnel pour les cas qui demandent une interprétation plus riche et lorsque la connectivité est disponible.
+________________
+
+
+⚠️ FAMILLE 5 — INCIDENTS CRITIQUES ET URGENCES
+Cette famille concerne les événements qui doivent produire une réaction immédiate.
+Cas d'usage
+ID
+	Incident
+	EMG-01
+	Incendie confirmé
+	EMG-02
+	Personne proche d'un incendie
+	EMG-03
+	Personne au sol / possible accident
+	EMG-04
+	Danger électrique critique
+	EMG-05
+	Chute ou accident suspecté
+	EMG-06
+	Évacuation nécessaire
+	Exemple
+SMOKE détectée
++
+FIRE détecté
++
+PERSON détectée
+
+
+↓
+Risk Engine
+
+
+Score = 98
+
+
+↓
+🔴 CRITICAL
+Action :
+🔊 ALERTE IMMÉDIATE
+📳 VIBRATION
+📷 IMAGE SAUVEGARDÉE
+📍 GPS SI DISPONIBLE
+📱 NOTIFICATION SUPERVISEUR
+________________
+
+
+La structure globale de SafeSite IA
+Nous avons donc maintenant une taxonomie initiale :
+SAFESITE AI
+│
+├── 1. PPE
+│   ├── Casque
+│   ├── Gilet
+│   ├── Gants
+│   ├── Chaussures
+│   └── Harnais
+│
+├── 2. HAZARDS
+│   ├── Feu
+│   ├── Fumée
+│   ├── Trou
+│   ├── Obstacle
+│   └── Risque électrique
+│
+├── 3. ZONES & PROXIMITY
+│   ├── Zone interdite
+│   ├── Véhicule
+│   ├── Machine
+│   └── Distance de sécurité
+│
+├── 4. BEHAVIOURS
+│   ├── Travail en hauteur
+│   ├── Chute
+│   ├── Position dangereuse
+│   └── Utilisation dangereuse
+│
+└── 5. EMERGENCIES
+    ├── Incendie
+    ├── Accident
+    ├── Danger critique
+    └── Évacuation
+Le point important avant de choisir les modèles
+Nous ne devons pas encore choisir YOLO, CLIP ou un autre modèle au hasard.
+D'abord, nous devons transformer ces 5 familles en une liste précise de :
+* ce que la caméra doit voir ;
+* ce que YOLO doit détecter comme objet ;
+* ce qui doit être déduit par logique spatiale ;
+* ce qui nécessite une compréhension de scène ;
+* ce qui doit être décidé par les règles HSE.
+Donc, notre prochaine étape logique est :
+DOCUMENT 02 — Taxonomie détaillée des incidents SafeSite
+Nous allons prendre Famille 1 : Contrôle des EPI, et la définir complètement, incident par incident.
+Par exemple :
+PPE-01
+Nom : Casque absent
+
+
+La caméra doit voir :
+→ Une personne
+→ Sa tête
+
+
+YOLO doit détecter :
+→ PERSON
+→ HELMET
+
+
+Le moteur de règles vérifie :
+→ Casque obligatoire dans cette zone ?
+
+
+Le système conclut :
+→ PERSON + NO HELMET + ZONE HSE
+
+
+Incident :
+→ MISSING_HELMET
+C'est par la Famille 1 — EPI que je te conseille de commencer, car elle est la plus simple à implémenter, la plus facile à tester et elle nous permettra ensuite de choisir précisément le dataset et le modèle offline adaptés.

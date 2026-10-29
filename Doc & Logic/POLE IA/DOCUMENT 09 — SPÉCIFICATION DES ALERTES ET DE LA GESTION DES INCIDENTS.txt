@@ -1,0 +1,1360 @@
+﻿DOCUMENT 09 — SPÉCIFICATION DES ALERTES ET DE LA GESTION DES INCIDENTS
+Version : 1.0
+Statut : Spécification fonctionnelle et technique
+Composant : Alert Engine & Incident Management
+________________
+
+
+1. OBJECTIF
+Le système d'alertes SafeSite a pour mission de transformer une décision du Risk Engine en une action concrète.
+Le système doit déterminer :
+* quelle alerte doit être déclenchée ;
+* qui doit recevoir l'alerte ;
+* dans quel délai ;
+* quelles informations doivent être transmises ;
+* si l'alerte doit être répétée ;
+* comment éviter les notifications inutiles ou répétitives ;
+* comment gérer l'escalade d'un incident.
+La chaîne complète devient :
+IMAGE
+  ↓
+AI ENGINE
+  ↓
+RULE ENGINE
+  ↓
+INCIDENT
+  ↓
+RISK ENGINE
+  ↓
+RISK SCORE
+  ↓
+ALERT ENGINE
+  ↓
+ACTION + NOTIFICATION
+
+
+________________
+
+
+2. PRINCIPES DU SYSTÈME D'ALERTES
+Le système doit respecter cinq principes fondamentaux.
+2.1 Rapidité
+Une situation critique doit être signalée immédiatement.
+CRITICAL
+↓
+ALERTE IMMÉDIATE
+
+
+________________
+
+
+2.2 Pertinence
+Toutes les détections ne doivent pas provoquer une alarme.
+IMAGE
+↓
+DÉTECTION
+↓
+VALIDATION
+↓
+RISK SCORE
+↓
+ALERTE SI NÉCESSAIRE
+
+
+________________
+
+
+2.3 Non-duplication
+Une même situation ne doit pas générer des dizaines de notifications.
+Exemple à éviter :
+10:00:01 → Travailleur sans casque
+10:00:02 → Travailleur sans casque
+10:00:03 → Travailleur sans casque
+10:00:04 → Travailleur sans casque
+10:00:05 → Travailleur sans casque
+
+
+Le système doit comprendre qu'il s'agit du même incident.
+________________
+
+
+2.4 Escalade
+Si la situation continue ou devient plus dangereuse, l'alerte doit augmenter.
+MEDIUM
+   ↓
+HIGH
+   ↓
+CRITICAL
+
+
+________________
+
+
+2.5 Traçabilité
+Chaque alerte doit être enregistrée.
+Le système doit pouvoir expliquer :
+* quand l'incident a été détecté ;
+* quel modèle l'a identifié ;
+* quelle règle HSE a été déclenchée ;
+* quel score a été calculé ;
+* qui a reçu la notification ;
+* si l'incident a été résolu.
+________________
+
+
+3. NIVEAUX D'ALERTE
+SafeSite utilise quatre niveaux.
+┌─────────────────────────────────────┐
+│              INFO                   │
+│               0–24                  │
+├─────────────────────────────────────┤
+│             MEDIUM                  │
+│              25–49                  │
+├─────────────────────────────────────┤
+│              HIGH                   │
+│              50–74                  │
+├─────────────────────────────────────┤
+│            CRITICAL                 │
+│              75–100                 │
+└─────────────────────────────────────┘
+
+
+________________
+
+
+4. MATRICE GÉNÉRALE DES ALERTES
+Niveau
+	Score
+	Utilisateur
+	Son
+	Superviseur
+	Image
+	Délai cible
+	INFO
+	0–24
+	Non
+	Non
+	Non
+	Optionnel
+	Enregistrement immédiat
+	MEDIUM
+	25–49
+	Vibration légère / notification
+	Non
+	Selon configuration
+	Oui
+	Quelques secondes
+	HIGH
+	50–74
+	Vibration forte
+	Optionnel selon le cas
+	Oui
+	Oui
+	Rapide
+	CRITICAL
+	75–100
+	Vibration urgente
+	Oui
+	Oui, immédiatement
+	Oui
+	Immédiat
+	________________
+
+
+5. ALERTE INFO
+Objectif
+Le niveau INFO correspond à une observation qui ne nécessite pas d'intervention immédiate.
+Exemples :
+* comportement inhabituel non confirmé ;
+* objet détecté dans une zone non critique ;
+* incident en cours de vérification ;
+* événement utile pour les statistiques.
+Actions
+INFO
+ ↓
+LOG EVENT
+ ↓
+SAVE METADATA
+ ↓
+OPTIONAL IMAGE
+
+
+Aucune alarme sonore.
+Aucune notification urgente au superviseur.
+Exemple :
+{
+  "risk_level": "INFO",
+
+
+  "actions": [
+    "LOG_EVENT"
+  ]
+}
+
+
+________________
+
+
+6. ALERTE MEDIUM
+Objectif
+Le niveau MEDIUM indique une situation qui mérite une attention ou une surveillance.
+Exemples :
+* EPI potentiellement absent ;
+* obstacle détecté ;
+* comportement inhabituel ;
+* détection nécessitant confirmation.
+Actions
+MEDIUM
+ ↓
+SAVE INCIDENT
+ ↓
+SAVE IMAGE
+ ↓
+LOCAL NOTIFICATION
+ ↓
+LIGHT VIBRATION
+
+
+Selon la configuration du site, le superviseur peut recevoir une notification non urgente.
+Exemple :
+{
+  "risk_level": "MEDIUM",
+
+
+  "actions": [
+    "LOG_EVENT",
+    "SAVE_IMAGE",
+    "LIGHT_VIBRATION",
+    "LOCAL_NOTIFICATION"
+  ]
+}
+
+
+________________
+
+
+7. ALERTE HIGH
+Objectif
+Le niveau HIGH correspond à un risque réel nécessitant une intervention rapide.
+Exemples :
+* travailleur sans casque confirmé ;
+* travailleur sans gilet dans une zone obligatoire ;
+* entrée dans une zone interdite ;
+* personne proche d'un véhicule ;
+* danger persistant.
+Actions
+HIGH
+ ↓
+SAVE INCIDENT
+ ↓
+SAVE IMAGE
+ ↓
+STRONG VIBRATION
+ ↓
+LOCAL ALERT
+ ↓
+NOTIFY SUPERVISOR
+
+
+Le délai cible recommandé est :
+DÉTECTION CONFIRMÉE
+        ↓
+NOTIFICATION SUPERVISEUR
+        ↓
+   LE PLUS RAPIDEMENT POSSIBLE
+
+
+Exemple :
+{
+  "risk_level": "HIGH",
+
+
+  "actions": [
+    "LOG_EVENT",
+    "SAVE_IMAGE",
+    "STRONG_VIBRATION",
+    "NOTIFY_SUPERVISOR"
+  ]
+}
+
+
+________________
+
+
+8. ALERTE CRITICAL
+Objectif
+Le niveau CRITICAL correspond à une situation présentant un danger immédiat ou potentiellement grave.
+Exemples :
+* feu détecté ;
+* fumée importante ;
+* personne proche d'un feu ;
+* absence de harnais lors d'un travail en hauteur ;
+* personne dans une zone critique ;
+* plusieurs dangers simultanés.
+Actions
+CRITICAL
+ ↓
+IMMEDIATE LOCAL ALERT
+ ↓
+STRONG VIBRATION
+ ↓
+SOUND ALERT
+ ↓
+SAVE IMAGE
+ ↓
+SAVE CONTEXT
+ ↓
+NOTIFY SUPERVISOR
+ ↓
+SEND GPS IF AVAILABLE
+
+
+Exemple :
+{
+  "risk_level": "CRITICAL",
+
+
+  "actions": [
+    "LOG_EVENT",
+    "SAVE_IMAGE",
+    "STRONG_VIBRATION",
+    "SOUND_ALERT",
+    "NOTIFY_SUPERVISOR",
+    "INCLUDE_GPS"
+  ]
+}
+
+
+________________
+
+
+9. QUI REÇOIT QUOI ?
+SafeSite distingue plusieurs destinataires.
+INCIDENT
+   │
+   ├──► UTILISATEUR / TRAVAILLEUR
+   │
+   ├──► SUPERVISEUR
+   │
+   ├──► ÉQUIPE HSE
+   │
+   └──► SYSTÈME CENTRAL
+
+
+________________
+
+
+10. UTILISATEUR ÉQUIPÉ DU DISPOSITIF
+L'utilisateur reçoit principalement des alertes locales.
+Types :
+VIBRATION
+SOUND
+VISUAL ALERT
+
+
+Exemple :
+RISK = HIGH
+
+
+→ VIBRATION FORTE
+
+
+MESSAGE :
+"Attention : équipement de protection requis."
+
+
+Pour une situation CRITICAL :
+VIBRATION URGENTE
++
+SIGNAL SONORE
++
+MESSAGE CRITIQUE
+
+
+________________
+
+
+11. SUPERVISEUR
+Le superviseur reçoit les incidents nécessitant une intervention ou un suivi.
+Les informations recommandées sont :
+TYPE D'INCIDENT
+
+
+NIVEAU DE RISQUE
+
+
+SCORE
+
+
+IMAGE
+
+
+ZONE
+
+
+HEURE
+
+
+DEVICE ID
+
+
+GPS SI DISPONIBLE
+
+
+Exemple :
+⚠️ ALERTE HIGH
+
+
+Incident :
+Travailleur sans casque.
+
+
+Zone :
+Construction A
+
+
+Risk Score :
+68/100
+
+
+Heure :
+10:42
+
+
+Image :
+Disponible
+
+
+________________
+
+
+12. ÉQUIPE HSE
+L'équipe HSE peut recevoir :
+* les incidents CRITICAL ;
+* les incidents HIGH persistants ;
+* les statistiques quotidiennes ;
+* les incidents récurrents.
+Exemple :
+HIGH INCIDENT REPEATED
+
+
+MISSING_HELMET
+
+
+10 incidents
+
+
+ZONE A
+
+
+LAST 30 MINUTES
+
+
+Cette information permet d'identifier :
+ZONE À PROBLÈME
+
+
+________________
+
+
+13. STRUCTURE D'UNE ALERTE
+Toutes les alertes doivent utiliser un format standard.
+{
+  "alert_id": "ALT_001",
+
+
+  "event_id": "RISK_001",
+
+
+  "timestamp": "2026-08-31T10:30:00Z",
+
+
+  "incident": {
+    "type": "MISSING_HELMET",
+    "rule_id": "PPE_001"
+  },
+
+
+  "risk": {
+    "score": 70,
+    "level": "HIGH"
+  },
+
+
+  "location": {
+    "site_id": "SITE_001",
+    "zone_id": "CONSTRUCTION_A",
+    "gps": null
+  },
+
+
+  "evidence": {
+    "image_id": "IMG_001"
+  },
+
+
+  "actions": [
+    "VIBRATION",
+    "NOTIFY_SUPERVISOR"
+  ]
+}
+
+
+________________
+
+
+14. NOTIFICATION AVEC IMAGE
+Une image doit être associée aux incidents MEDIUM, HIGH et CRITICAL lorsque cela est pertinent.
+L'image doit servir de preuve.
+INCIDENT
+   ↓
+CAPTURE FRAME
+   ↓
+SAVE LOCALLY
+   ↓
+LINK TO ALERT
+   ↓
+SEND WHEN CONNECTION AVAILABLE
+
+
+Le système doit être capable de fonctionner offline.
+Donc :
+NO INTERNET
+     ↓
+SAVE ALERT
++
+SAVE IMAGE
+     ↓
+LOCAL QUEUE
+     ↓
+CONNECTION AVAILABLE
+     ↓
+SYNC
+
+
+________________
+
+
+15. GESTION OFFLINE
+L'absence d'Internet ne doit jamais empêcher la détection ou l'alerte locale.
+Architecture :
+AI DETECTION
+      ↓
+RULE ENGINE
+      ↓
+RISK ENGINE
+      ↓
+ALERT ENGINE
+      ↓
+┌──────────────────┐
+│ INTERNET ?       │
+└───────┬──────────┘
+        │
+   YES  │  NO
+        │
+        ▼
+     SEND       STORE LOCAL
+                      │
+                      ▼
+                   SQLITE
+                      │
+                      ▼
+                 SYNC LATER
+
+
+Les données doivent être stockées localement.
+________________
+
+
+16. FILE D'ATTENTE DES ALERTES
+Lorsqu'une notification ne peut pas être envoyée immédiatement, elle entre dans une file locale.
+Exemple :
+ALERT QUEUE
+
+
+1. ALT_001
+2. ALT_002
+3. ALT_003
+
+
+Chaque alerte possède un statut :
+PENDING
+SENT
+DELIVERED
+FAILED
+RETRYING
+
+
+________________
+
+
+17. PRIORITÉ D'ENVOI
+Les alertes CRITICAL doivent être prioritaires.
+PRIORITY 1
+CRITICAL
+
+
+PRIORITY 2
+HIGH
+
+
+PRIORITY 3
+MEDIUM
+
+
+PRIORITY 4
+INFO
+
+
+En cas de connexion limitée :
+CRITICAL
+        ↓
+SEND FIRST
+
+
+________________
+
+
+18. ANTI-SPAM
+Le système doit éviter les notifications répétitives.
+Exemple :
+PERSON_01
+
+
+MISSING_HELMET
+
+
+FRAME 01
+FRAME 02
+FRAME 03
+FRAME 04
+FRAME 05
+
+
+Cela ne doit pas produire :
+5 ALERTES
+
+
+Le système crée :
+1 INCIDENT
+
+
+puis met à jour :
+STATUS = ACTIVE
+DURATION = 10 SECONDS
+
+
+________________
+
+
+19. CLÉ DE DÉDUPLICATION
+Une clé peut être construite avec :
+INCIDENT TYPE
++
+SUBJECT ID
++
+ZONE ID
+
+
+Exemple :
+MISSING_HELMET
++
+PERSON_01
++
+CONSTRUCTION_A
+
+
+Cette combinaison permet d'identifier le même incident.
+________________
+
+
+20. COOL DOWN
+Après l'envoi d'une alerte, SafeSite applique une période de limitation.
+Exemple :
+HIGH ALERT SENT
+
+
+10:00:00
+
+
+Pendant :
+60 SECONDS
+
+
+la même alerte ne doit pas être renvoyée sauf si :
+RISK INCREASES
+
+
+Exemple :
+10:00
+
+
+HIGH
+Score = 65
+
+
+Notification sent
+
+
+Puis :
+10:20
+
+
+CRITICAL
+Score = 90
+
+
+Une nouvelle alerte doit être envoyée immédiatement.
+________________
+
+
+21. ESCALADE DES ALERTES
+Un incident peut évoluer.
+MEDIUM
+   │
+   │ situation persiste
+   ▼
+HIGH
+   │
+   │ situation s'aggrave
+   ▼
+CRITICAL
+
+
+Exemple :
+00:00
+
+
+Personne sans casque
+
+
+Score = 40
+
+
+MEDIUM
+
+
+Après persistance :
+00:30
+
+
+Score = 60
+
+
+HIGH
+
+
+→ SUPERVISEUR NOTIFIÉ
+
+
+Puis :
+02:00
+
+
+Travailleur sans casque
++
+Travail en hauteur
+
+
+Score = 90
+
+
+CRITICAL
+
+
+→ ALARME + SUPERVISEUR
+
+
+________________
+
+
+22. RÉPÉTITION DES ALERTES CRITICAL
+Une alerte critique non résolue peut être répétée.
+Exemple :
+CRITICAL ALERT
+      ↓
+SEND
+      ↓
+WAIT
+      ↓
+ACKNOWLEDGED ?
+      │
+ ┌────┴────┐
+ NO       YES
+ │          │
+ ▼          ▼
+REMIND     MONITOR
+
+
+Configuration :
+{
+  "critical_alert": {
+    "repeat_if_unacknowledged": true,
+    "repeat_interval_seconds": 60,
+    "max_retries": 5
+  }
+}
+
+
+________________
+
+
+23. ACCUSÉ DE RÉCEPTION
+Le superviseur peut confirmer qu'il a vu l'alerte.
+Statuts :
+SENT
+   ↓
+DELIVERED
+   ↓
+ACKNOWLEDGED
+
+
+Cela ne signifie pas que l'incident est résolu.
+Il faut distinguer :
+ALERT ACKNOWLEDGED
+
+
+et :
+INCIDENT RESOLVED
+
+
+________________
+
+
+24. RÉSOLUTION DE L'INCIDENT
+Un incident peut être automatiquement ou manuellement résolu.
+Résolution automatique
+Exemple :
+MISSING_HELMET
+
+
+Puis :
+HELMET DETECTED
+
+
+sur plusieurs images.
+SAFE FRAME 01
+SAFE FRAME 02
+SAFE FRAME 03
+SAFE FRAME 04
+SAFE FRAME 05
+
+
+Résultat :
+INCIDENT RESOLVED
+
+
+________________
+
+
+Résolution manuelle
+Un superviseur peut indiquer :
+INCIDENT RESOLVED
+
+
+avec éventuellement :
+COMMENT
+ACTION TAKEN
+RESPONSIBLE PERSON
+
+
+________________
+
+
+25. CYCLE DE VIE COMPLET
+DETECTED
+    ↓
+POTENTIAL
+    ↓
+CONFIRMED
+    ↓
+ALERTED
+    ↓
+ACKNOWLEDGED
+    ↓
+ACTIVE
+    ↓
+RESOLVED
+    ↓
+CLOSED
+
+
+Un incident peut également être :
+ESCALATED
+
+
+________________
+
+
+26. DÉLAIS CIBLES
+Les délais dépendent du niveau de risque.
+Niveau
+	Détection locale
+	Alerte utilisateur
+	Notification superviseur
+	INFO
+	Après validation
+	Non
+	Non
+	MEDIUM
+	Rapide
+	Quelques secondes
+	Selon configuration
+	HIGH
+	Rapide
+	Immédiate
+	Dès que possible
+	CRITICAL
+	Prioritaire
+	Immédiate
+	Immédiate
+	La logique fondamentale est :
+PLUS LE RISQUE EST ÉLEVÉ,
+PLUS LE DÉLAI D'ALERTE DOIT ÊTRE COURT.
+
+
+________________
+
+
+27. MODE DÉGRADÉ
+SafeSite doit continuer à fonctionner même si certains composants sont indisponibles.
+Pas d'Internet
+LOCAL ALERT = ACTIVE
+
+
+REMOTE NOTIFICATION = QUEUED
+
+
+________________
+
+
+Service distant indisponible
+SAVE LOCAL
+
+
+RETRY LATER
+
+
+________________
+
+
+Gemini indisponible
+YOLO
++
+LOCAL RULES
++
+RISK ENGINE
++
+LOCAL ALERT
+
+
+Le système ne doit pas dépendre obligatoirement du Cloud pour protéger l'utilisateur.
+________________
+
+
+28. EXEMPLE COMPLET — TRAVAILLEUR SANS CASQUE
+Étape 1
+YOLO
+
+
+PERSON DETECTED
+
+
+Étape 2
+HELMET NOT DETECTED
+
+
+Étape 3
+RULE ENGINE
+
+
+PPE_001 MATCHED
+
+
+Étape 4
+RISK ENGINE
+
+
+BASE = 60
+
+
+ZONE = +15
+
+
+ACTIVITY = +10
+
+
+TOTAL = 85
+
+
+LEVEL = CRITICAL
+
+
+Étape 5
+ALERT ENGINE
+
+
+Actions :
+1. VIBRATION FORTE
+2. ALERTE SONORE
+3. CAPTURE IMAGE
+4. SAVE LOCAL
+5. NOTIFY SUPERVISOR
+6. INCLUDE GPS IF AVAILABLE
+
+
+________________
+
+
+29. EXEMPLE COMPLET — INCIDENT HIGH
+Situation :
+PERSON
++
+NO SAFETY VEST
++
+CONSTRUCTION AREA
+
+
+Risk Engine :
+BASE RISK = 50
+
+
+ZONE = +15
+
+
+TOTAL = 65
+
+
+LEVEL = HIGH
+
+
+Alert Engine :
+VIBRATION
++
+SAVE IMAGE
++
+NOTIFY SUPERVISOR
+
+
+Pas nécessairement d'alarme sonore.
+________________
+
+
+30. EXEMPLE COMPLET — INCIDENT MEDIUM
+Situation :
+OBSTACLE DETECTED
+
+
+Risk Engine :
+BASE RISK = 30
+
+
+ZONE = +5
+
+
+TOTAL = 35
+
+
+LEVEL = MEDIUM
+
+
+Alert Engine :
+SAVE EVENT
++
+SAVE IMAGE
++
+LOCAL NOTIFICATION
+
+
+________________
+
+
+31. CONFIGURATION DES ALERTES
+Fichier recommandé :
+alert_config.json
+
+
+Exemple :
+{
+  "levels": {
+
+
+    "INFO": {
+      "vibration": false,
+      "sound": false,
+      "notify_supervisor": false,
+      "save_image": false
+    },
+
+
+    "MEDIUM": {
+      "vibration": true,
+      "vibration_intensity": "LOW",
+      "sound": false,
+      "notify_supervisor": false,
+      "save_image": true
+    },
+
+
+    "HIGH": {
+      "vibration": true,
+      "vibration_intensity": "HIGH",
+      "sound": false,
+      "notify_supervisor": true,
+      "save_image": true
+    },
+
+
+    "CRITICAL": {
+      "vibration": true,
+      "vibration_intensity": "MAXIMUM",
+      "sound": true,
+      "notify_supervisor": true,
+      "save_image": true,
+      "include_gps": true
+    }
+  }
+}
+
+
+________________
+
+
+32. ARCHITECTURE DU ALERT ENGINE
+             RISK EVENT
+                   │
+                   ▼
+          ┌─────────────────┐
+          │ ALERT DECISION  │
+          └────────┬────────┘
+                   │
+                   ▼
+             RISK LEVEL
+                   │
+       ┌───────────┼───────────┐
+       │           │           │
+      INFO       MEDIUM       HIGH
+                                   │
+                                   ▼
+                               CRITICAL
+                                   │
+                                   ▼
+                    ┌──────────────────────┐
+                    │ ACTION ORCHESTRATOR  │
+                    └──────────┬───────────┘
+                               │
+          ┌────────────────────┼───────────────────┐
+          │                    │                   │
+          ▼                    ▼                   ▼
+      VIBRATION              SOUND            NOTIFICATION
+          │                                        │
+          ▼                                        ▼
+      USER DEVICE                            SUPERVISOR
+                               │
+                               ▼
+                            DATABASE
+
+
+________________
+
+
+33. JOURNAL D'ALERTE
+Chaque action doit être enregistrée.
+Exemple :
+{
+  "alert_id": "ALT_001",
+
+
+  "event_id": "RISK_001",
+
+
+  "actions": [
+    {
+      "type": "VIBRATION",
+      "status": "EXECUTED",
+      "timestamp": "2026-08-31T10:30:01Z"
+    },
+
+
+    {
+      "type": "NOTIFY_SUPERVISOR",
+      "status": "PENDING",
+      "timestamp": "2026-08-31T10:30:02Z"
+    }
+  ]
+}
+
+
+________________
+
+
+34. RÈGLE FONDAMENTALE DE PRIORITÉ
+En cas de surcharge du système :
+CRITICAL
+     ↓
+PRIORITÉ ABSOLUE
+
+
+Puis :
+HIGH
+
+
+Puis :
+MEDIUM
+
+
+Enfin :
+INFO
+
+
+Les incidents critiques ne doivent jamais être bloqués par une accumulation d'événements moins importants.
+________________
+
+
+35. RÉSUMÉ DE LA LOGIQUE
+Le Alert Engine fonctionne ainsi :
+RISK EVENT
+     │
+     ▼
+CHECK RISK LEVEL
+     │
+     ▼
+CHECK ALERT CONFIG
+     │
+     ▼
+CHECK DUPLICATION
+     │
+     ▼
+CHECK COOL DOWN
+     │
+     ▼
+NEW / UPDATE / ESCALATE
+     │
+     ▼
+EXECUTE LOCAL ACTIONS
+     │
+     ▼
+SEND OR QUEUE REMOTE ALERT
+     │
+     ▼
+LOG EVERYTHING
+
+
+________________
+
+
+36. ARCHITECTURE FINALE DU PIPELINE SAFESITE
+                   CAMERA
+                       │
+                       ▼
+              ┌────────────────┐
+              │ ESP32-S3 SENSE │
+              └───────┬────────┘
+                      │
+                      ▼
+              ┌────────────────┐
+              │ RASPBERRY PI   │
+              │                │
+              │ YOLO           │
+              │ CLIP / SCENE   │
+              └───────┬────────┘
+                      │
+                      ▼
+                 OBSERVATIONS
+                      │
+                      ▼
+              ┌────────────────┐
+              │ RULE ENGINE    │
+              └───────┬────────┘
+                      │
+                      ▼
+                  INCIDENT
+                      │
+                      ▼
+              ┌────────────────┐
+              │ RISK ENGINE    │
+              │ SCORE 0–100    │
+              └───────┬────────┘
+                      │
+                      ▼
+              ┌────────────────┐
+              │ ALERT ENGINE   │
+              └───────┬────────┘
+                      │
+       ┌──────────────┼──────────────┐
+       │              │              │
+       ▼              ▼              ▼
+   VIBRATION         SON       SUPERVISEUR
+       │                              │
+       ▼                              ▼
+   UTILISATEUR                    IMAGE/GPS
+                      │
+                      ▼
+                    SQLITE
+                      │
+                      ▼
+                 CLOUD SYNC
+                 IF AVAILABLE
+
+
+________________
+
+
+37. CONCLUSION
+Le système d'alertes SafeSite constitue la dernière étape de la chaîne de décision.
+L'IA
+VOIT
+   ↓
+LE RULE ENGINE
+INTERPRÈTE
+   ↓
+LE RISK ENGINE
+ÉVALUE
+   ↓
+LE ALERT ENGINE
+AGIT
+
+
+La logique finale est donc :
+Détecter → Comprendre → Vérifier → Évaluer → Alerter → Suivre → Résoudre
+Le système d'alertes doit être :
+* rapide ;
+* configurable ;
+* priorisé ;
+* capable de fonctionner offline ;
+* résistant aux coupures réseau ;
+* protégé contre le spam d'alertes ;
+* capable d'escalader une situation ;
+* capable de suivre la résolution d'un incident ;
+* entièrement traçable.
+________________
+
+
+38. PROCHAINE ÉTAPE
+DOCUMENT 10 — Spécification des données et format des événements
+Le prochain document devra définir un modèle unique pour les données qui circulent dans SafeSite :
+IMAGE EVENT
+      ↓
+AI OBSERVATION
+      ↓
+RULE RESULT
+      ↓
+INCIDENT
+      ↓
+RISK EVENT
+      ↓
+ALERT
+      ↓
+DATABASE
+      ↓
+SYNC
+
+
+Nous allons définir :
+* les identifiants ;
+* les formats JSON ;
+* les structures SQLite ;
+* les relations entre observations, incidents et alertes ;
+* la conservation des images ;
+* la synchronisation offline ;
+* la traçabilité complète d'un événement.

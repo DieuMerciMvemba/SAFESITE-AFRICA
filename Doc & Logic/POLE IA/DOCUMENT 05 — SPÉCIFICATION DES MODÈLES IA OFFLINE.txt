@@ -1,0 +1,1013 @@
+﻿DOCUMENT 05 — SPÉCIFICATION DES MODÈLES IA OFFLINE
+Version : 1.0
+Statut : Document de conception technique IA
+Dépendances :
+* Document 01 — Définition des cas d'usage IA
+* Document 02 — Taxonomie des risques HSE
+* Document 03 — Spécification des détections IA
+* Document 04 — Stratégie Dataset
+Objet : Définir les modèles d'intelligence artificielle utilisés par SafeSite pour la détection et l'analyse des risques HSE en fonctionnement offline, ainsi que leur stratégie d'optimisation pour le Raspberry Pi.
+________________
+
+
+1. OBJECTIF DU DOCUMENT
+SafeSite doit pouvoir analyser des situations HSE même lorsque la connexion Internet est indisponible.
+Le système doit donc privilégier une architecture :
+LOCAL FIRST
+OFFLINE CAPABLE
+LIGHTWEIGHT
+MODULAR
+
+
+L'objectif n'est pas d'utiliser le modèle IA le plus grand ou le plus puissant.
+L'objectif est d'obtenir le meilleur équilibre entre :
+PRÉCISION
++
+VITESSE
++
+CONSOMMATION
++
+MÉMOIRE
++
+COMPATIBILITÉ HARDWARE
++
+FONCTIONNEMENT OFFLINE
+
+
+________________
+
+
+2. ARCHITECTURE GÉNÉRALE DES MODÈLES
+L'architecture IA recommandée est organisée en plusieurs niveaux.
+                   IMAGE
+                      │
+                      ▼
+              ┌───────────────┐
+              │ PREPROCESSING │
+              └───────┬───────┘
+                      │
+                      ▼
+              ┌───────────────┐
+              │  YOLO OFFLINE │
+              │ Object Detect │
+              └───────┬───────┘
+                      │
+                      ▼
+                OBSERVATIONS
+                      │
+          ┌───────────┼────────────┐
+          │           │            │
+          ▼           ▼            ▼
+     OBJET OK     CAS SIMPLE    CAS COMPLEXE
+          │           │            │
+          ▼           ▼            ▼
+         STOP      RÈGLES HSE   CLIP / ANALYSE
+                        │            │
+                        └─────┬──────┘
+                              ▼
+                         RISK ENGINE
+                              │
+                              ▼
+                          DÉCISION
+                              │
+                   ┌──────────┴──────────┐
+                   ▼                     ▼
+                 LOCAL              GEMINI
+                                  SI DISPONIBLE
+
+
+________________
+
+
+3. PRINCIPE DE CHOIX DES MODÈLES
+SafeSite doit utiliser le plus petit modèle capable de résoudre le problème.
+Exemple :
+Détecter un casque
+        ↓
+YOLO suffit
+        ↓
+Pas besoin de Gemini
+
+
+Autre exemple :
+PERSON + FIRE
+        ↓
+Analyse de proximité
+        ↓
+Règle HSE
+        ↓
+Risk Engine
+
+
+Ici encore, un modèle de langage n'est pas nécessaire.
+En revanche :
+Scène ambiguë
+        ↓
+Les objets détectés ne suffisent pas
+        ↓
+Analyse contextuelle
+
+
+Le système peut alors utiliser :
+CLIP ou modèle spécialisé
+
+
+Et uniquement pour les cas complexes nécessitant une analyse plus riche :
+Gemini
+
+
+________________
+
+
+4. MODÈLE PRINCIPAL DE DÉTECTION — YOLO
+4.1 Rôle
+YOLO constitue le premier moteur de vision de SafeSite.
+Il doit détecter les objets nécessaires à la création des incidents HSE.
+Classes MVP recommandées :
+person
+helmet
+safety_vest
+fire
+smoke
+vehicle
+ladder
+scaffold
+
+
+Classes futures :
+gloves
+safety_boots
+harness
+forklift
+excavator
+crane
+hole
+barrier
+machine
+
+
+________________
+
+
+5. MODÈLES YOLO À ÉVALUER
+SafeSite ne doit pas figer immédiatement un seul modèle.
+Une phase de benchmark doit comparer plusieurs modèles légers.
+Les candidats initiaux sont :
+YOLOv8n
+YOLO11n
+
+
+Le suffixe :
+n = nano
+
+
+correspond à la catégorie de modèles légers.
+L'objectif est d'identifier lequel offre le meilleur compromis entre :
+* précision ;
+* vitesse ;
+* taille ;
+* consommation mémoire ;
+* compatibilité avec le Raspberry Pi ;
+* facilité d'exportation.
+________________
+
+
+6. CHOIX RECOMMANDÉ POUR LE MVP
+Le modèle de référence initial est :
+YOLOv8n
+
+
+Raison :
+* architecture légère ;
+* adaptée à la détection temps réel ;
+* largement utilisée pour les prototypes de vision embarquée ;
+* adaptée à un entraînement personnalisé ;
+* écosystème mature ;
+* compatible avec différentes stratégies d'exportation.
+Le modèle suivant à comparer est :
+YOLO11n
+
+
+La décision finale ne doit cependant pas être prise uniquement sur les performances annoncées.
+La sélection finale doit être basée sur un benchmark exécuté sur le matériel cible.
+________________
+
+
+7. STRATÉGIE D'ENTRAÎNEMENT YOLO
+Le pipeline recommandé est :
+DATASET SAFESITE
+        ↓
+NETTOYAGE
+        ↓
+ANNOTATIONS
+        ↓
+TRAIN
+        ↓
+VALIDATION
+        ↓
+YOLO MODEL
+        ↓
+TEST TERRAIN
+        ↓
+OPTIMISATION
+        ↓
+DEPLOYMENT MODEL
+
+
+Le modèle doit être entraîné avec les classes réellement nécessaires.
+Exemple :
+classes:
+0 person
+1 helmet
+2 safety_vest
+3 fire
+4 smoke
+5 vehicle
+6 ladder
+7 scaffold
+
+
+Le nombre de classes pourra évoluer selon les résultats du MVP.
+________________
+
+
+8. POURQUOI LE MODÈLE YOLO NE DOIT PAS PRENDRE LA DÉCISION FINALE
+YOLO répond à :
+Quels objets sont visibles ?
+Il ne doit pas directement répondre à :
+Quelle alerte doit être déclenchée ?
+Exemple :
+YOLO
+↓
+PERSON = 0.94
+HELMET = non détecté
+
+
+Cela ne suffit pas pour conclure automatiquement :
+MISSING_HELMET
+
+
+Il faut également connaître :
+TÊTE VISIBLE ?
+ZONE À RISQUE ?
+CASQUE OBLIGATOIRE ?
+PLUSIEURS FRAMES ?
+CONFIANCE SUFFISANTE ?
+
+
+La décision appartient donc à :
+RÈGLES HSE
++
+RISK ENGINE
+
+
+________________
+
+
+9. MODÈLE DE COMPRÉHENSION DE SCÈNE
+9.1 Problème
+Certaines situations ne sont pas de simples objets.
+Exemple :
+PERSON
++
+LADDER
+
+
+ne signifie pas nécessairement :
+TRAVAIL DANGEREUX EN HAUTEUR
+
+
+Le système doit comprendre la relation entre les éléments.
+________________
+
+
+9.2 Rôle de CLIP
+CLIP peut être utilisé comme modèle de comparaison entre une image et plusieurs descriptions.
+Exemple :
+IMAGE
+
+
+Comparée avec :
+"un travailleur porte correctement ses EPI"
+
+
+"un travailleur sans casque"
+
+
+"une personne travaille en hauteur"
+
+
+"une personne travaille dangereusement en hauteur"
+
+
+"un trou de chantier non protégé"
+
+
+Le modèle retourne des scores de similarité.
+Exemple :
+EPI corrects                    0.21
+Travail en hauteur              0.63
+Travail dangereux               0.74
+Trou non protégé                0.18
+
+
+Le résultat devient une information complémentaire.
+________________
+
+
+10. LIMITES DE CLIP
+CLIP ne doit pas être considéré comme une vérité absolue.
+Un score élevé pour :
+"travail dangereux"
+
+
+ne signifie pas automatiquement :
+INCIDENT CONFIRMÉ
+
+
+CLIP doit être utilisé comme :
+SIGNAL DE CONTEXTE
+
+
+et non comme :
+MOTEUR DE DÉCISION FINAL
+
+
+La décision finale reste :
+YOLO
++
+CLIP / CONTEXTE
++
+RÈGLES HSE
++
+RISK ENGINE
+
+
+________________
+
+
+11. STRATÉGIE CLIP OFFLINE
+Pour le Raspberry Pi, SafeSite doit privilégier une version légère.
+Les candidats doivent appartenir à des architectures compactes.
+Exemple de stratégie :
+MODEL FULL
+      ↓
+Choisir une variante légère
+      ↓
+Réduire la taille d'entrée
+      ↓
+Quantifier si compatible
+      ↓
+Tester sur Raspberry Pi
+
+
+CLIP ne doit pas analyser toutes les images.
+Il doit être déclenché uniquement lorsque YOLO ou les règles détectent une situation nécessitant une compréhension supplémentaire.
+Exemple :
+YOLO
+↓
+PERSON + LADDER
+↓
+Situation potentielle
+↓
+CLIP
+
+
+Mais :
+YOLO
+↓
+PERSON + HELMET
+↓
+Situation simple
+↓
+Pas de CLIP
+
+
+________________
+
+
+12. MODÈLES SPÉCIALISÉS
+Certaines tâches peuvent être mieux réalisées par un modèle spécialisé plutôt que par un modèle généraliste.
+Exemples :
+Fire / Smoke
+Un modèle spécialisé peut être utilisé pour :
+fire
+smoke
+
+
+si le modèle YOLO général produit trop de faux positifs.
+________________
+
+
+Pose Estimation
+Pour analyser :
+person standing
+person falling
+person on ground
+unsafe posture
+
+
+un modèle de pose estimation peut être plus adapté qu'un modèle de détection d'objets.
+________________
+
+
+Segmentation
+Pour :
+hole
+excavation
+dangerous opening
+
+
+une segmentation peut être plus utile qu'une simple bounding box.
+________________
+
+
+13. ARCHITECTURE MODULAIRE RECOMMANDÉE
+SafeSite ne doit pas charger tous les modèles en permanence.
+Architecture recommandée :
+               CAMERA
+                   │
+                   ▼
+             YOLO PRIMARY
+                   │
+          ┌────────┼─────────┐
+          │        │         │
+          ▼        ▼         ▼
+        PPE      FIRE      HEIGHT
+          │        │         │
+          ▼        ▼         ▼
+        RULE     RULE    SPECIAL MODEL
+          │        │         │
+          └────────┼─────────┘
+                   ▼
+               RISK ENGINE
+
+
+Exemple :
+PERSON + HELMET
+
+
+→ uniquement YOLO + règles.
+Exemple :
+PERSON + LADDER
+
+
+→ YOLO + analyse spatiale + éventuellement analyse de scène.
+Exemple :
+PERSON_ON_GROUND
+
+
+→ YOLO + modèle temporel ou pose estimation.
+________________
+
+
+14. GEMINI DANS L'ARCHITECTURE
+Gemini n'est pas un composant obligatoire pour le fonctionnement normal de SafeSite.
+Il intervient comme une couche d'analyse supplémentaire.
+Conditions possibles :
+INTERNET_AVAILABLE = true
+AND
+CASE_COMPLEXITY > threshold
+AND
+LOCAL_CONFIDENCE < threshold
+
+
+Alors :
+IMAGE
++
+YOLO RESULTS
++
+CLIP RESULTS
++
+HSE CONTEXT
+↓
+GEMINI
+
+
+Gemini peut retourner :
+risk_description
+possible_hazard
+recommended_action
+additional_context
+
+
+Mais Gemini ne doit pas remplacer les règles locales.
+________________
+
+
+15. ARCHITECTURE OFFLINE-FIRST
+Le fonctionnement minimal doit être :
+                OFFLINE
+                    │
+                    ▼
+                  CAMERA
+                    │
+                    ▼
+                   YOLO
+                    │
+                    ▼
+                LOCAL RULES
+                    │
+                    ▼
+                RISK ENGINE
+                    │
+                    ▼
+                   ALERT
+
+
+Avec Internet :
+                ONLINE
+                    │
+                    ▼
+                  CAMERA
+                    │
+                    ▼
+                   YOLO
+                    │
+                    ▼
+             CONTEXT ANALYSIS
+                    │
+                    ▼
+               LOCAL RULES
+                    │
+                    ▼
+               RISK ENGINE
+                    │
+                    ▼
+                  GEMINI
+             IF NECESSARY
+                    │
+                    ▼
+                   ALERT
+
+
+Le système reste donc fonctionnel sans Internet.
+________________
+
+
+16. FORMATS DE DÉPLOIEMENT À ÉVALUER
+Le modèle entraîné ne doit pas forcément être déployé dans son format initial.
+Pipeline possible :
+TRAINED MODEL
+      ↓
+EXPORT
+      ├── ONNX
+      ├── TFLite
+      └── autre runtime compatible
+
+
+Les formats seront comparés selon :
+Inference speed
+Memory usage
+CPU utilization
+Model size
+Quantization support
+Hardware compatibility
+Deployment complexity
+
+
+________________
+
+
+17. QUANTIFICATION
+Pour fonctionner efficacement sur le Raspberry Pi, SafeSite doit tester la quantification.
+Exemple :
+FP32
+ ↓
+FP16
+ ↓
+INT8
+
+
+La quantification permet généralement de réduire :
+* la taille du modèle ;
+* la consommation mémoire ;
+* le coût d'inférence.
+Mais elle peut également réduire la précision.
+Le choix doit donc être validé par benchmark.
+________________
+
+
+18. STRATÉGIE D'OPTIMISATION
+Pipeline recommandé :
+MODEL FP32
+      ↓
+BENCHMARK
+      ↓
+EXPORT
+      ↓
+FP16 / INT8
+      ↓
+BENCHMARK
+      ↓
+COMPARE ACCURACY
+      ↓
+SELECT BEST MODEL
+
+
+La version finale doit respecter une règle :
+Une optimisation n'est acceptée que si le gain de performance ne dégrade pas la détection au-delà du seuil défini par SafeSite.
+________________
+
+
+19. TAILLE D'IMAGE
+La résolution utilisée pour l'inférence influence directement :
+PRÉCISION
+vs
+VITESSE
+
+
+Plus l'image est grande :
++
+objets petits mieux visibles
+-
+inférence plus lente
+
+
+Plus l'image est petite :
++
+plus rapide
+-
+petits objets plus difficiles à détecter
+
+
+SafeSite doit tester plusieurs tailles.
+Exemple :
+320 × 320
+416 × 416
+640 × 640
+
+
+La sélection finale doit dépendre des performances réelles sur le Raspberry Pi.
+________________
+
+
+20. TRAITEMENT DES IMAGES
+Le pipeline de traitement recommandé :
+IMAGE RAW
+      ↓
+QUALITY CHECK
+      ↓
+RESIZE
+      ↓
+NORMALIZATION
+      ↓
+YOLO INFERENCE
+      ↓
+FILTER LOW CONFIDENCE
+      ↓
+TRACKING / ASSOCIATION
+      ↓
+RISK ANALYSIS
+
+
+Les images trop mauvaises peuvent être rejetées.
+Exemple :
+TOO DARK
+TOO BLURRY
+TOO SMALL
+TOO OCCLUDED
+
+
+Dans ce cas :
+INSUFFICIENT_VISIBILITY
+
+
+plutôt qu'une fausse conclusion.
+________________
+
+
+21. STRATÉGIE DE TRACKING
+SafeSite doit pouvoir suivre temporairement une personne ou un objet entre plusieurs images.
+Exemple :
+FRAME 001
+PERSON_A
+        ↓
+FRAME 002
+PERSON_A
+        ↓
+FRAME 003
+PERSON_A
+
+
+Cela permet de confirmer :
+HELMET absent pendant plusieurs frames
+
+
+ou :
+PERSON proche du véhicule pendant plusieurs frames
+
+
+Le tracking sert principalement à réduire les fausses alertes.
+________________
+
+
+22. BENCHMARK DES MODÈLES
+La décision finale entre les modèles doit être prise avec un tableau de benchmark.
+Critère
+	YOLOv8n
+	YOLO11n
+	Modèle retenu
+	mAP
+	À mesurer
+	À mesurer
+	
+
+	Precision
+	À mesurer
+	À mesurer
+	
+
+	Recall
+	À mesurer
+	À mesurer
+	
+
+	FPS
+	À mesurer
+	À mesurer
+	
+
+	Latence
+	À mesurer
+	À mesurer
+	
+
+	RAM
+	À mesurer
+	À mesurer
+	
+
+	CPU
+	À mesurer
+	À mesurer
+	
+
+	Taille modèle
+	À mesurer
+	À mesurer
+	
+
+	Compatibilité
+	À mesurer
+	À mesurer
+	
+
+	Le benchmark doit être réalisé :
+SUR LE RASPBERRY PI CIBLE
+
+
+et non uniquement sur un ordinateur de développement.
+________________
+
+
+23. CONFIGURATION IA RECOMMANDÉE POUR LE MVP
+Niveau 1 — Toujours actif
+YOLO Nano
+
+
+Fonctions :
+person
+helmet
+safety_vest
+fire
+smoke
+vehicle
+ladder
+scaffold
+
+
+________________
+
+
+Niveau 2 — Déclenché à la demande
+SCENE ANALYSIS
+
+
+Utilisé lorsque :
+YOLO détecte une combinaison ambiguë
+
+
+Exemple :
+PERSON + LADDER
+PERSON + HOLE
+PERSON_ON_GROUND
+
+
+________________
+
+
+Niveau 3 — Analyse externe optionnelle
+GEMINI
+
+
+Utilisé lorsque :
+CAS AMBIGU
++
+CONNEXION DISPONIBLE
+
+
+________________
+
+
+24. RECOMMANDATION TECHNIQUE INITIALE
+La configuration initiale recommandée est :
+PRIMARY MODEL
+↓
+YOLOv8n custom trained
+
+
+Format de déploiement :
+À benchmarker :
+ONNX
+TFLite INT8
+
+
+Modèle secondaire :
+Lightweight scene understanding model
+
+
+Le choix définitif entre une variante légère de CLIP ou un autre modèle spécialisé doit être validé après benchmark.
+Moteur de décision :
+LOCAL RULE ENGINE
++
+RISK ENGINE
+
+
+Analyse externe :
+GEMINI
+OPTIONAL
+ONLINE ONLY
+
+
+________________
+
+
+25. ARCHITECTURE FINALE RECOMMANDÉE
+┌───────────────────────┐
+│     CAMERA IMAGE      │
+└───────────┬───────────┘
+            │
+            ▼
+┌───────────────────────┐
+│   IMAGE PREPROCESSOR  │
+└───────────┬───────────┘
+            │
+            ▼
+┌───────────────────────┐
+│      YOLO NANO        │
+│                       │
+│ PERSON                │
+│ HELMET                │
+│ VEST                  │
+│ FIRE                  │
+│ SMOKE                 │
+│ VEHICLE               │
+│ LADDER                │
+└───────────┬───────────┘
+            │
+            ▼
+      SITUATION SIMPLE ?
+        │           │
+       YES          NO
+        │           │
+        ▼           ▼
+   LOCAL RULES   SCENE ANALYSIS
+        │           │
+        └─────┬─────┘
+              ▼
+         RISK ENGINE
+              │
+       ┌──────┴───────┐
+       │              │
+       ▼              ▼
+   CONFIDENT      AMBIGUOUS
+       │              │
+       ▼              ▼
+     ALERT        GEMINI IF
+                   AVAILABLE
+
+
+________________
+
+
+26. DÉCISIONS TECHNIQUES À PRENDRE
+Avant l'implémentation, SafeSite devra valider :
+Décision 01
+YOLOv8n vs YOLO11n
+
+
+Décision basée sur benchmark.
+________________
+
+
+Décision 02
+ONNX vs TFLite INT8
+
+
+Décision basée sur :
+* vitesse ;
+* compatibilité ;
+* mémoire ;
+* simplicité de déploiement.
+________________
+
+
+Décision 03
+CLIP léger
+vs
+modèles spécialisés
+
+
+Décision basée sur les cas complexes réellement prioritaires.
+________________
+
+
+Décision 04
+Définir les seuils :
+YOLO_CONFIDENCE
+CONFIRMATION_FRAMES
+CLIP_SIMILARITY
+LOCAL_RISK_THRESHOLD
+
+
+________________
+
+
+27. RÉSULTAT ATTENDU
+L'architecture IA offline SafeSite doit fonctionner selon le principe :
+RAPIDE POUR LES CAS SIMPLES
+        +
+INTELLIGENTE POUR LES CAS COMPLEXES
+        +
+AUTONOME SANS INTERNET
+        +
+ÉVOLUTIVE AVEC INTERNET
+
+
+Le pipeline cible est :
+IMAGE
+  ↓
+YOLO OFFLINE
+  ↓
+OBJECTS
+  ↓
+SPATIAL / TEMPORAL ANALYSIS
+  ↓
+LOCAL RULES
+  ↓
+OPTIONAL SCENE ANALYSIS
+  ↓
+RISK ENGINE
+  ↓
+ALERT
+
+
+Gemini constitue une couche supplémentaire :
+UNIQUEMENT SI :
+CAS COMPLEXE
++
+BESOIN DE CONTEXTE
++
+CONNEXION DISPONIBLE
+
+
+________________
+
+
+28. PROCHAINE ÉTAPE
+DOCUMENT 06 — ARCHITECTURE DU PIPELINE IA
+Le prochain document définira précisément le trajet complet d'une image.
+XIAO ESP32-S3 Sense
+        ↓
+Capture image
+        ↓
+Transmission
+        ↓
+Raspberry Pi
+        ↓
+Flask API
+        ↓
+Preprocessing
+        ↓
+YOLO
+        ↓
+Tracking / Association
+        ↓
+Analyse spatiale
+        ↓
+Analyse temporelle
+        ↓
+CLIP / Modèle spécialisé si nécessaire
+        ↓
+Règles HSE
+        ↓
+Risk Engine
+        ↓
+Incident JSON
+        ↓
+SQLite / Stockage
+        ↓
+Alerte
+        ↓
+Gemini si nécessaire et disponible

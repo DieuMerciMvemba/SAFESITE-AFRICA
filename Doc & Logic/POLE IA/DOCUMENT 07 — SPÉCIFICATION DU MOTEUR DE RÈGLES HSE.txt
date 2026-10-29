@@ -1,0 +1,1402 @@
+﻿DOCUMENT 07 — SPÉCIFICATION DU MOTEUR DE RÈGLES HSE
+Version : 1.0
+Statut : Spécification fonctionnelle et technique
+Composant : Local Rule Engine
+Dépendances
+* Document 01 — Définition des cas d'usage IA
+* Document 02 — Taxonomie des risques HSE
+* Document 03 — Spécification des détections
+* Document 04 — Stratégie Dataset
+* Document 05 — Spécification des modèles IA offline
+* Document 06 — Architecture du pipeline IA
+________________
+
+
+1. OBJECTIF DU MOTEUR DE RÈGLES
+Le moteur de règles HSE a pour mission de transformer les résultats des modèles IA en événements compréhensibles par SafeSite.
+La logique générale est :
+IMAGE
+  ↓
+MODÈLE IA
+  ↓
+OBSERVATIONS
+  ↓
+MOTEUR DE RÈGLES HSE
+  ↓
+INCIDENT POTENTIEL
+  ↓
+RISK ENGINE
+  ↓
+ALERTE
+
+
+Le moteur de règles répond à la question :
+Compte tenu des observations détectées et des règles applicables sur ce site, cette situation constitue-t-elle une violation ou un risque HSE ?
+________________
+
+
+2. PRINCIPE FONDAMENTAL
+Les modèles IA ne doivent pas décider directement de la politique HSE.
+Exemple :
+YOLO
+↓
+PERSON = détectée
+
+
+HELMET = non détecté
+
+
+YOLO ne sait pas automatiquement si :
+* le casque est obligatoire ;
+* la personne est réellement un travailleur ;
+* elle se trouve dans une zone concernée ;
+* sa tête est visible ;
+* la détection est suffisamment fiable ;
+* une exception est autorisée.
+Le moteur de règles reçoit donc :
+OBSERVATIONS
++
+CONTEXTE
++
+RÈGLES LOCALES
+
+
+et produit :
+INCIDENT CANDIDATE
+
+
+________________
+
+
+3. ARCHITECTURE DU MOTEUR DE RÈGLES
+Le moteur de règles est composé de plusieurs couches.
+┌────────────────────────────┐
+│      AI OBSERVATIONS       │
+│                            │
+│ YOLO                       │
+│ CLIP / Scene Analysis      │
+│ Tracking                   │
+└─────────────┬──────────────┘
+              │
+              ▼
+┌────────────────────────────┐
+│      CONTEXT ENGINE        │
+│                            │
+│ Zone                       │
+│ Heure                      │
+│ Device                     │
+│ Situation                  │
+└─────────────┬──────────────┘
+              │
+              ▼
+┌────────────────────────────┐
+│       RULE ENGINE          │
+│                            │
+│ Conditions                 │
+│ Exceptions                 │
+│ Confirmations              │
+└─────────────┬──────────────┘
+              │
+              ▼
+┌────────────────────────────┐
+│    INCIDENT CANDIDATE      │
+└─────────────┬──────────────┘
+              │
+              ▼
+         RISK ENGINE
+
+
+________________
+
+
+4. TYPES DE DONNÉES EN ENTRÉE
+Le moteur reçoit un ensemble normalisé d'observations.
+Exemple :
+{
+  "observation_id": "OBS_001",
+  "timestamp": "2026-08-31T10:15:30Z",
+  "device_id": "SAFE-001",
+
+
+  "objects": [
+    {
+      "id": "PERSON_01",
+      "class": "person",
+      "confidence": 0.94
+    },
+    {
+      "id": "HELMET_01",
+      "class": "helmet",
+      "confidence": 0.88
+    }
+  ],
+
+
+  "relations": [
+    {
+      "type": "ASSOCIATED_WITH",
+      "source": "HELMET_01",
+      "target": "PERSON_01"
+    }
+  ]
+}
+
+
+Le moteur peut également recevoir :
+ZONE
+TIME
+GPS
+DEVICE
+SITE
+PROJECT
+MODEL CONFIDENCE
+TEMPORAL CONFIRMATION
+SCENE ANALYSIS
+
+
+________________
+
+
+5. CONTEXTE LOCAL
+Une même détection peut avoir une signification différente selon l'endroit.
+Exemple :
+PERSON WITHOUT HELMET
+
+
+Dans :
+BUREAU
+
+
+→ aucun incident.
+Mais dans :
+CONSTRUCTION ZONE
+
+
+→ violation potentielle.
+Le moteur doit donc intégrer la notion de :
+SITE
+ └── ZONE
+       └── HSE RULES
+
+
+Exemple :
+{
+  "site_id": "SITE_KIN_001",
+
+
+  "zones": [
+    {
+      "zone_id": "OFFICE",
+      "type": "LOW_RISK"
+    },
+
+
+    {
+      "zone_id": "CONSTRUCTION_A",
+      "type": "HIGH_RISK"
+    }
+  ]
+}
+
+
+________________
+
+
+6. STRUCTURE D'UNE RÈGLE
+Chaque règle doit être indépendante et configurable.
+Structure générale :
+{
+  "rule_id": "PPE_001",
+
+
+  "name": "Casque obligatoire",
+
+
+  "enabled": true,
+
+
+  "priority": 1,
+
+
+  "conditions": [],
+
+
+  "exceptions": [],
+
+
+  "confirmation": {},
+
+
+  "incident": {},
+
+
+  "actions": []
+}
+
+
+________________
+
+
+7. IDENTIFICATION D'UNE RÈGLE
+Chaque règle doit avoir un identifiant unique.
+Exemple :
+PPE_001
+
+
+Convention recommandée :
+PPE_001
+PPE_002
+FIRE_001
+ZONE_001
+HEIGHT_001
+VEHICLE_001
+
+
+Les familles sont :
+PPE
+FIRE
+SMOKE
+ZONE
+HEIGHT
+VEHICLE
+ELECTRICAL
+FALL
+ENVIRONMENT
+
+
+________________
+
+
+8. CONDITIONS D'UNE RÈGLE
+Une règle doit définir les conditions nécessaires pour être déclenchée.
+Exemple :
+RÈGLE :
+Casque obligatoire
+
+
+Conditions :
+PERSON_PRESENT
++
+HEAD_VISIBLE
++
+NO_HELMET_ASSOCIATED
++
+HELMET_REQUIRED_IN_ZONE
+
+
+Représentation JSON :
+{
+  "conditions": {
+    "all": [
+      "PERSON_PRESENT",
+      "HEAD_VISIBLE",
+      "NO_HELMET_ASSOCIATED",
+      "HELMET_REQUIRED"
+    ]
+  }
+}
+
+
+Toutes les conditions doivent être satisfaites.
+________________
+
+
+9. LOGIQUE ALL / ANY / NOT
+Le moteur doit supporter plusieurs opérateurs logiques.
+ALL
+Toutes les conditions doivent être vraies.
+PERSON
+AND
+NO_HELMET
+AND
+CONSTRUCTION_ZONE
+
+
+ANY
+Au moins une condition doit être vraie.
+FIRE
+OR
+SMOKE
+
+
+NOT
+Une condition ne doit pas être présente.
+PERSON
+AND
+NOT HELMET_ASSOCIATED
+
+
+Exemple :
+{
+  "all": [
+    "PERSON_PRESENT",
+    {
+      "not": "HELMET_ASSOCIATED"
+    }
+  ]
+}
+
+
+________________
+
+
+10. RÈGLE 01 — ABSENCE DE CASQUE
+Exemple de règle complète :
+{
+  "rule_id": "PPE_001",
+
+
+  "name": "Travailleur sans casque",
+
+
+  "enabled": true,
+
+
+  "priority": 1,
+
+
+  "applies_to": {
+    "zones": [
+      "CONSTRUCTION",
+      "HIGH_RISK_AREA"
+    ]
+  },
+
+
+  "conditions": {
+    "all": [
+      "PERSON_PRESENT",
+      "HEAD_VISIBLE",
+      "NO_HELMET_ASSOCIATED",
+      "HELMET_REQUIRED"
+    ]
+  },
+
+
+  "confirmation": {
+    "minimum_frames": 3,
+    "minimum_confidence": 0.75
+  },
+
+
+  "incident": {
+    "type": "MISSING_HELMET",
+    "base_risk": 60
+  }
+}
+
+
+________________
+
+
+11. EXCEPTIONS
+Certaines règles doivent prévoir des exceptions.
+Exemple :
+Une personne sans casque dans une zone de chantier n'est pas automatiquement en violation si :
+* elle est hors de la zone opérationnelle ;
+* la caméra ne voit pas clairement sa tête ;
+* l'objet est partiellement caché ;
+* la détection n'est pas suffisamment fiable.
+Exemple :
+{
+  "exceptions": [
+    "HEAD_NOT_VISIBLE",
+    "PERSON_TOO_SMALL",
+    "LOW_VISIBILITY",
+    "LOW_CONFIDENCE"
+  ]
+}
+
+
+Une exception active bloque la génération automatique de l'incident.
+________________
+
+
+12. RÈGLE 02 — ABSENCE DE GILET
+{
+  "rule_id": "PPE_002",
+
+
+  "name": "Travailleur sans gilet de sécurité",
+
+
+  "enabled": true,
+
+
+  "applies_to": {
+    "zones": [
+      "CONSTRUCTION",
+      "VEHICLE_AREA"
+    ]
+  },
+
+
+  "conditions": {
+    "all": [
+      "PERSON_PRESENT",
+      "TORSO_VISIBLE",
+      "NO_SAFETY_VEST_ASSOCIATED",
+      "SAFETY_VEST_REQUIRED"
+    ]
+  },
+
+
+  "confirmation": {
+    "minimum_frames": 3,
+    "minimum_confidence": 0.75
+  },
+
+
+  "incident": {
+    "type": "MISSING_SAFETY_VEST",
+    "base_risk": 50
+  }
+}
+
+
+________________
+
+
+13. RÈGLE 03 — FEU OU FUMÉE
+La logique peut utiliser ANY.
+{
+  "rule_id": "FIRE_001",
+
+
+  "name": "Présence de feu ou fumée",
+
+
+  "enabled": true,
+
+
+  "conditions": {
+    "any": [
+      "FIRE_DETECTED",
+      "SMOKE_DETECTED"
+    ]
+  },
+
+
+  "confirmation": {
+    "minimum_frames": 2,
+    "minimum_confidence": 0.80
+  },
+
+
+  "incident": {
+    "type": "FIRE_OR_SMOKE",
+    "base_risk": 90
+  }
+}
+
+
+Cette règle peut ensuite être aggravée si :
+PERSON_NEAR_FIRE
+
+
+________________
+
+
+14. RÈGLE 04 — PERSONNE PROCHE D'UN FEU
+Cette règle dépend d'une relation spatiale.
+PERSON
++
+FIRE
++
+DISTANCE BELOW THRESHOLD
+
+
+Exemple :
+{
+  "rule_id": "FIRE_002",
+
+
+  "name": "Personne proche d'un incendie",
+
+
+  "enabled": true,
+
+
+  "conditions": {
+    "all": [
+      "PERSON_PRESENT",
+      "FIRE_DETECTED",
+      "PERSON_NEAR_FIRE"
+    ]
+  },
+
+
+  "incident": {
+    "type": "PERSON_NEAR_FIRE",
+    "base_risk": 95
+  }
+}
+
+
+________________
+
+
+15. RÈGLE 05 — ZONE INTERDITE
+Une zone peut être définie virtuellement dans le champ de vision.
+Exemple :
+┌──────────────────────────────┐
+│                              │
+│      SAFE AREA               │
+│                              │
+├──────────────────────────────┤
+│                              │
+│     RESTRICTED AREA          │
+│                              │
+└──────────────────────────────┘
+
+
+La règle devient :
+PERSON
++
+POSITION_IN_RESTRICTED_ZONE
+
+
+Exemple :
+{
+  "rule_id": "ZONE_001",
+
+
+  "name": "Entrée dans une zone interdite",
+
+
+  "enabled": true,
+
+
+  "conditions": {
+    "all": [
+      "PERSON_PRESENT",
+      "PERSON_IN_RESTRICTED_ZONE"
+    ]
+  },
+
+
+  "incident": {
+    "type": "RESTRICTED_ZONE_ENTRY",
+    "base_risk": 70
+  }
+}
+
+
+________________
+
+
+16. RÈGLE 06 — TRAVAIL EN HAUTEUR
+Ce cas est plus complexe.
+Une simple détection :
+PERSON + LADDER
+
+
+ne suffit pas.
+Le moteur doit recevoir une observation plus précise :
+WORKING_AT_HEIGHT
+
+
+Cette observation peut provenir de :
+YOLO
++
+SPATIAL ANALYSIS
++
+TEMPORAL ANALYSIS
++
+SCENE MODEL
+
+
+La règle peut ensuite vérifier :
+WORKING_AT_HEIGHT
++
+HARNESS_REQUIRED
++
+NO_HARNESS_DETECTED
+
+
+Résultat :
+MISSING_HARNESS_AT_HEIGHT
+
+
+________________
+
+
+17. RÈGLES COMPOSÉES
+Certaines situations nécessitent plusieurs règles ou observations.
+Exemple :
+PERSON
++
+NO_HELMET
++
+PERSON_NEAR_VEHICLE
+
+
+Le moteur peut créer :
+MISSING_HELMET
+
+
+et :
+PERSON_NEAR_VEHICLE
+
+
+Le Risk Engine peut ensuite combiner ces risques.
+PPE VIOLATION
++
+MOVING VEHICLE AREA
+=
+HIGHER RISK
+
+
+________________
+
+
+18. PRIORITÉ DES RÈGLES
+Certaines règles doivent être évaluées avant d'autres.
+Exemple :
+FIRE_001
+Priority = 1
+
+
+doit être traitée avant :
+PPE_002
+Priority = 5
+
+
+Structure :
+{
+  "rule_id": "FIRE_001",
+  "priority": 1
+}
+
+
+Proposition de niveaux :
+Priorité
+	Type
+	1
+	Danger immédiat
+	2
+	Danger critique
+	3
+	Violation majeure
+	4
+	Violation modérée
+	5
+	Observation
+	________________
+
+
+19. CONFIRMATION TEMPORELLE
+Une règle ne doit pas nécessairement produire un incident dès la première image.
+Exemple :
+FRAME 01
+PERSON WITHOUT HELMET
+Confidence = 0.80
+
+
+FRAME 02
+PERSON WITHOUT HELMET
+Confidence = 0.85
+
+
+FRAME 03
+PERSON WITHOUT HELMET
+Confidence = 0.87
+
+
+La règle peut être confirmée.
+3 / 3 FRAMES CONFIRMED
+
+
+Configuration :
+{
+  "confirmation": {
+    "minimum_frames": 3,
+    "minimum_confidence": 0.75,
+    "time_window_seconds": 5
+  }
+}
+
+
+________________
+
+
+20. RÈGLES À DÉCLENCHEMENT IMMÉDIAT
+Certains dangers ne doivent pas attendre trois images.
+Exemple :
+FIRE
+
+
+ou :
+PERSON_ON_GROUND
+
+
+Configuration :
+{
+  "confirmation": {
+    "immediate": true,
+    "minimum_confidence": 0.90
+  }
+}
+
+
+________________
+
+
+21. CONTEXTE DES ZONES
+Chaque site peut définir ses propres zones.
+Exemple :
+{
+  "site_id": "SITE_001",
+
+
+  "zones": [
+    {
+      "zone_id": "OFFICE",
+      "risk_level": "LOW"
+    },
+
+
+    {
+      "zone_id": "CONSTRUCTION",
+      "risk_level": "HIGH",
+
+
+      "required_ppe": [
+        "helmet",
+        "safety_vest",
+        "safety_boots"
+      ]
+    },
+
+
+    {
+      "zone_id": "MACHINE_AREA",
+      "risk_level": "CRITICAL",
+
+
+      "required_ppe": [
+        "helmet",
+        "safety_vest",
+        "hearing_protection"
+      ]
+    }
+  ]
+}
+
+
+________________
+
+
+22. CONFIGURATION DES EPI PAR ZONE
+Le système ne doit pas appliquer les mêmes règles partout.
+Exemple :
+OFFICE
+↓
+Casque = NON requis
+Gilet = NON requis
+
+
+CONSTRUCTION
+↓
+Casque = requis
+Gilet = requis
+
+
+HEIGHT_WORK
+↓
+Casque = requis
+Gilet = requis
+Harnais = requis
+
+
+La règle est donc :
+PERSON
++
+ZONE
+↓
+GET REQUIRED PPE
+↓
+COMPARE WITH DETECTED PPE
+
+
+________________
+
+
+23. MOTEUR D'ÉVALUATION DES RÈGLES
+Le fonctionnement général est :
+OBSERVATION SET
+        ↓
+LOAD ACTIVE RULES
+        ↓
+FILTER BY SITE
+        ↓
+FILTER BY ZONE
+        ↓
+CHECK CONDITIONS
+        ↓
+CHECK EXCEPTIONS
+        ↓
+CHECK CONFIRMATION
+        ↓
+RULE MATCHED ?
+      │
+   YES│ NO
+      │
+      ▼
+CREATE INCIDENT CANDIDATE
+
+
+________________
+
+
+24. PSEUDO-CODE DU MOTEUR
+def evaluate_rules(observations, context):
+
+
+    active_rules = load_active_rules(context.site)
+
+
+    incidents = []
+
+
+    for rule in active_rules:
+
+
+        if not rule_applies_to_zone(rule, context.zone):
+            continue
+
+
+        if has_exception(rule, observations, context):
+            continue
+
+
+        if conditions_match(rule, observations):
+            if confirmation_valid(rule, observations):
+
+
+                incident = create_incident_candidate(
+                    rule,
+                    observations,
+                    context
+                )
+
+
+                incidents.append(incident)
+
+
+    return incidents
+
+
+________________
+
+
+25. FORMAT D'UN INCIDENT CANDIDAT
+Le moteur de règles produit un résultat standardisé.
+{
+  "incident_candidate_id": "CAND_001",
+
+
+  "rule_id": "PPE_001",
+
+
+  "incident_type": "MISSING_HELMET",
+
+
+  "subject_id": "PERSON_01",
+
+
+  "status": "CONFIRMED_BY_RULE",
+
+
+  "base_risk": 60,
+
+
+  "evidence": [
+    {
+      "type": "OBJECT",
+      "value": "PERSON_PRESENT"
+    },
+    {
+      "type": "OBSERVATION",
+      "value": "NO_HELMET_ASSOCIATED"
+    },
+    {
+      "type": "RULE",
+      "value": "HELMET_REQUIRED"
+    }
+  ]
+}
+
+
+Ce résultat est ensuite transmis au :
+RISK ENGINE
+
+
+________________
+
+
+26. GESTION DES CONFLITS ENTRE RÈGLES
+Plusieurs règles peuvent produire plusieurs résultats.
+Exemple :
+PERSON WITHOUT HELMET
+
+
+dans :
+RESTRICTED MACHINE AREA
+
+
+peut déclencher :
+MISSING_HELMET
+
+
+et :
+UNAUTHORIZED_PRESENCE
+
+
+Les deux incidents doivent être transmis au Risk Engine.
+Le système ne doit pas simplement choisir arbitrairement une seule règle.
+________________
+
+
+27. DÉDUPLICATION DES RÈGLES
+Le moteur doit éviter de générer plusieurs fois le même incident.
+Exemple :
+PERSON_01
++
+MISSING_HELMET
++
+FRAME 001
+
+
+puis :
+PERSON_01
++
+MISSING_HELMET
++
+FRAME 002
+
+
+Le résultat doit être :
+INCIDENT UPDATED
+
+
+et non :
+NEW INCIDENT
+NEW INCIDENT
+NEW INCIDENT
+
+
+La clé logique peut être :
+INCIDENT_TYPE
++
+SUBJECT_ID
++
+ZONE_ID
+
+
+________________
+
+
+28. DURÉE DE VALIDITÉ D'UN INCIDENT
+Une règle doit définir combien de temps un incident reste actif.
+Exemple :
+{
+  "incident_lifecycle": {
+    "expires_after_seconds": 30,
+    "auto_resolve_after_safe_frames": 5
+  }
+}
+
+
+Logique :
+INCIDENT ACTIVE
+       ↓
+Situation corrigée ?
+       │
+     YES
+       ↓
+5 SAFE FRAMES
+       ↓
+INCIDENT RESOLVED
+
+
+________________
+
+
+29. RÈGLES LOCALES ET CONFIGURATION
+Les règles doivent être organisées par site.
+Structure proposée :
+rules/
+│
+├── global_rules.json
+│
+├── sites/
+│   │
+│   ├── site_001.json
+│   │
+│   ├── site_002.json
+│   │
+│   └── site_003.json
+│
+└── templates/
+    │
+    ├── construction.json
+    ├── mining.json
+    └── industrial.json
+
+
+Les règles globales définissent les comportements communs.
+Les règles locales peuvent modifier :
+* les EPI obligatoires ;
+* les zones ;
+* les seuils ;
+* les incidents ;
+* les actions ;
+* les exceptions.
+________________
+
+
+30. EXEMPLE DE CONFIGURATION LOCALE
+{
+  "site_id": "SITE_KIN_001",
+
+
+  "site_name": "Projet Construction",
+
+
+  "rules_override": {
+
+
+    "PPE_001": {
+      "enabled": true,
+      "base_risk": 70,
+      "minimum_frames": 2
+    },
+
+
+    "PPE_002": {
+      "enabled": true,
+      "base_risk": 50
+    }
+  }
+}
+
+
+Ainsi, SafeSite peut conserver le même logiciel tout en adaptant les règles à chaque client.
+________________
+
+
+31. GESTION DES VERSIONS DES RÈGLES
+Chaque ensemble de règles doit posséder une version.
+Exemple :
+{
+  "rules_version": "1.0.0",
+
+
+  "effective_date": "2026-08-31",
+
+
+  "site_id": "SITE_001"
+}
+
+
+Cette fonctionnalité permet :
+* l'audit ;
+* le retour en arrière ;
+* la comparaison entre versions ;
+* la traçabilité d'un incident.
+Chaque incident devrait enregistrer :
+RULE_VERSION
+
+
+________________
+
+
+32. VALIDATION D'UNE RÈGLE
+Avant qu'une nouvelle règle soit activée :
+RULE CREATED
+       ↓
+TEST DATA
+       ↓
+SIMULATION
+       ↓
+FALSE POSITIVE CHECK
+       ↓
+HSE VALIDATION
+       ↓
+ACTIVATION
+
+
+Une règle ne doit pas être modifiée directement en production sans validation.
+________________
+
+
+33. MODE TEST
+Le moteur doit pouvoir fonctionner en mode :
+SHADOW MODE
+
+
+Dans ce mode :
+RULE MATCHED
+↓
+INCIDENT SIMULATED
+↓
+NO REAL ALERT
+
+
+Ce mode permet de tester une nouvelle règle sur le terrain avant de l'activer.
+________________
+
+
+34. JOURNALISATION DES DÉCISIONS
+Chaque décision du moteur doit être traçable.
+Exemple :
+{
+  "evaluation_id": "EVAL_001",
+
+
+  "rule_id": "PPE_001",
+
+
+  "result": "MATCHED",
+
+
+  "conditions": {
+    "PERSON_PRESENT": true,
+    "HEAD_VISIBLE": true,
+    "NO_HELMET_ASSOCIATED": true,
+    "HELMET_REQUIRED": true
+  },
+
+
+  "exceptions": [],
+
+
+  "timestamp": "2026-08-31T10:15:45Z"
+}
+
+
+Cela permet de répondre à la question :
+Pourquoi SafeSite a-t-il généré cette alerte ?
+________________
+
+
+35. EXPLICATION D'UN INCIDENT
+SafeSite doit pouvoir produire une explication lisible.
+Exemple :
+INCIDENT :
+Travailleur sans casque.
+
+
+RAISON :
+Une personne a été détectée dans une zone où le casque est obligatoire.
+
+
+OBSERVATIONS :
+- Personne détectée.
+- Tête visible.
+- Aucun casque associé.
+- Situation confirmée sur 3 images.
+
+
+RÈGLE :
+PPE_001 — Casque obligatoire.
+
+
+Cette capacité est importante pour :
+* le superviseur ;
+* les équipes HSE ;
+* l'audit ;
+* l'amélioration des modèles.
+________________
+
+
+36. RÉSUMÉ DU FONCTIONNEMENT
+Le moteur de règles fonctionne ainsi :
+1. RECEVOIR LES OBSERVATIONS IA
+                ↓
+2. IDENTIFIER LE SITE
+                ↓
+3. IDENTIFIER LA ZONE
+                ↓
+4. CHARGER LES RÈGLES APPLICABLES
+                ↓
+5. VÉRIFIER LES CONDITIONS
+                ↓
+6. VÉRIFIER LES EXCEPTIONS
+                ↓
+7. CONFIRMER SUR PLUSIEURS FRAMES SI NÉCESSAIRE
+                ↓
+8. CRÉER UN INCIDENT CANDIDAT
+                ↓
+9. TRANSMETTRE AU RISK ENGINE
+
+
+________________
+
+
+37. RÈGLE FONDAMENTALE
+L'architecture SafeSite doit respecter la séparation suivante :
+IA
+│
+├── VOIT
+│
+▼
+OBSERVATIONS
+│
+▼
+MOTEUR DE RÈGLES
+│
+├── INTERPRÈTE
+│
+▼
+INCIDENT
+│
+▼
+RISK ENGINE
+│
+├── ÉVALUE LE NIVEAU DE DANGER
+│
+▼
+ALERTE
+
+
+Cette séparation permet d'éviter que le système soit entièrement dépendant d'un modèle IA.
+________________
+
+
+38. PREMIER ENSEMBLE DE RÈGLES DU MVP
+Pour le MVP SafeSite, les règles initiales recommandées sont :
+ID
+	Incident
+	Déclencheur principal
+	PPE_001
+	MISSING_HELMET
+	Personne sans casque dans une zone où le casque est obligatoire
+	PPE_002
+	MISSING_SAFETY_VEST
+	Personne sans gilet dans une zone où le gilet est obligatoire
+	FIRE_001
+	FIRE_OR_SMOKE
+	Feu ou fumée détecté
+	FIRE_002
+	PERSON_NEAR_FIRE
+	Personne détectée à proximité d'un feu
+	ZONE_001
+	RESTRICTED_ZONE_ENTRY
+	Personne dans une zone interdite
+	HEIGHT_001
+	UNSAFE_WORK_AT_HEIGHT
+	Situation de travail en hauteur considérée comme dangereuse
+	Ces six règles constituent le noyau initial du MVP.
+________________
+
+
+39. ARCHITECTURE CIBLE DU RULE ENGINE
+                   OBSERVATIONS
+                         │
+                         ▼
+                ┌────────────────┐
+                │ CONTEXT LOADER │
+                └────────┬───────┘
+                         │
+                         ▼
+                ┌────────────────┐
+                │ RULE SELECTOR  │
+                └────────┬───────┘
+                         │
+                         ▼
+                ┌────────────────┐
+                │ CONDITION      │
+                │ EVALUATOR      │
+                └────────┬───────┘
+                         │
+                    MATCHED ?
+                    │       │
+                   NO      YES
+                    │       │
+                    ▼       ▼
+                   STOP  EXCEPTION ?
+                           │      │
+                         YES      NO
+                           │      │
+                           ▼      ▼
+                          STOP  CONFIRMATION
+                                    │
+                                    ▼
+                              INCIDENT CANDIDATE
+                                    │
+                                    ▼
+                                RISK ENGINE
+
+
+________________
+
+
+40. CONCLUSION
+Le moteur de règles constitue le lien entre :
+VISION ARTIFICIELLE
+
+
+et :
+DÉCISION HSE
+
+
+Son rôle est de garantir que SafeSite ne réagit pas simplement à :
+« Ce que l'IA voit »
+mais plutôt à :
+« Ce que les observations signifient selon les règles de sécurité applicables au site. »
+Le moteur doit être :
+* local ;
+* configurable ;
+* explicable ;
+* versionné ;
+* indépendant des modèles IA ;
+* adaptable à chaque site ;
+* capable de fonctionner sans Internet.
+________________
+
+
+41. PROCHAINE ÉTAPE
+DOCUMENT 08 — RISK ENGINE ET SCORING DES RISQUES
+Le prochain document définira comment un incident candidat devient :
+INFO
+LOW
+HIGH
+CRITICAL
+
+
+Nous définirons notamment :
+BASE RISK
++
+CONFIDENCE
++
+ZONE RISK
++
+PROXIMITY
++
+TEMPORAL PERSISTENCE
++
+MULTIPLE HAZARDS
+=
+FINAL RISK SCORE
+
+
+Le pipeline SafeSite devient alors :
+IMAGE
+  ↓
+IA
+  ↓
+OBSERVATIONS
+  ↓
+RÈGLES HSE
+  ↓
+INCIDENT CANDIDAT
+  ↓
+RISK ENGINE
+  ↓
+SCORE 0–100
+  ↓
+NIVEAU DE RISQUE
+  ↓
+ALERTE
