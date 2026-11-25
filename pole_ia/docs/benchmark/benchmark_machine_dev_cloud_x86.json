@@ -1,0 +1,81 @@
+{
+  "date": "2026-11-25 16:25",
+  "plateforme": {
+    "machine": "x86_64",
+    "system": "Linux 6.18.44-fc-v880",
+    "python": "3.13.18",
+    "cpu_count": 4
+  },
+  "images": 4,
+  "runs": 20,
+  "modeles": [
+    {
+      "model": "safesite_yolov8n.onnx",
+      "taille_mo": 12.8,
+      "threads": 4,
+      "chargement_ms": 97.8,
+      "inference_ms": {
+        "p50": 45.0,
+        "p95": 53.2,
+        "max": 56
+      },
+      "pipeline_complet_ms": {
+        "p50": 57.7,
+        "p95": 63.8,
+        "max": 64.7
+      },
+      "images_par_seconde": 17.3,
+      "memoire_rss_mo": 192.1,
+      "memoire_ajoutee_mo": 115.8,
+      "temperature_c": null
+    },
+    {
+      "model": "safesite_yolov8n_int8.onnx",
+      "taille_mo": 3.7,
+      "threads": 4,
+      "chargement_ms": 70.2,
+      "inference_ms": {
+        "p50": 24.0,
+        "p95": 27.3,
+        "max": 32
+      },
+      "pipeline_complet_ms": {
+        "p50": 35.8,
+        "p95": 40.0,
+        "max": 40.3
+      },
+      "images_par_seconde": 27.9,
+      "memoire_rss_mo": 166.2,
+      "memoire_ajoutee_mo": 35.4,
+      "temperature_c": null
+    }
+  ],
+  "endurance": {
+    "duree_s": 25,
+    "images_traitees": 430,
+    "erreurs": 0,
+    "memoire_debut_fin_mo": [
+      187.7,
+      187.7
+    ],
+    "temperature_max_c": null,
+    "releves": [
+      {
+        "t_s": 10,
+        "rss_mb": 187.7,
+        "cpu_percent": 22.5,
+        "temperature_c": null,
+        "throttled": null,
+        "disk_free_mb": 58559.0
+      },
+      {
+        "t_s": 20,
+        "rss_mb": 187.7,
+        "cpu_percent": 25.0,
+        "temperature_c": null,
+        "throttled": null,
+        "disk_free_mb": 58559.0
+      }
+    ]
+  }
+}

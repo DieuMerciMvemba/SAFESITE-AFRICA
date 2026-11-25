@@ -1,0 +1,10 @@
+# Pôle IA SafeSite — environnement de développement (PC, conda "learning")
+numpy>=1.24
+opencv-python>=4.7          # cv2.dnn.NMSBoxesBatched exige OpenCV >= 4.7
+onnxruntime>=1.16
+flask>=2.3
+# Outils (optionnels)
+onnx>=1.14                  # export / quantification INT8
+psutil>=5.9                 # mesures mémoire / CPU plus précises
+pyyaml>=6.0                 # lecture des data.yaml
+# ultralytics              # entraînement et export depuis best.pt (sur machine GPU / Colab)

@@ -1,0 +1,278 @@
+{
+  "version": "1.1",
+  "description": "Règles HSE locales du pôle IA (Document 07). Modifiables sans réentraîner le modèle.",
+  "rules": [
+    {
+      "rule_id": "HSE-ENV-001",
+      "name": "Présence de feu ou de fumée",
+      "enabled": true,
+      "priority": 1,
+      "scope": "scene",
+      "applies_to": {
+        "zones": [
+          "*"
+        ]
+      },
+      "conditions": {
+        "any": [
+          "FIRE_DETECTED",
+          "SMOKE_DETECTED"
+        ]
+      },
+      "exceptions": [],
+      "evidence": {
+        "flags": [
+          "FIRE_DETECTED",
+          "SMOKE_DETECTED"
+        ],
+        "aggregation": "max"
+      },
+      "confirmation": {
+        "immediate": true,
+        "minimum_frames": 2,
+        "minimum_confidence": 0.8,
+        "time_window_seconds": 5
+      },
+      "incident": {
+        "type": "fire_smoke",
+        "base_risk": 90,
+        "immediate_critical_confidence": 0.9
+      },
+      "note": "Inactive dans les faits tant que le modèle ne détecte pas les classes fire/smoke (Sprint 2)."
+    },
+    {
+      "rule_id": "HSE-ZONE-001",
+      "name": "Entrée dans une zone interdite",
+      "enabled": true,
+      "priority": 2,
+      "scope": "person",
+      "applies_to": {
+        "zones": [
+          "*"
+        ]
+      },
+      "conditions": {
+        "all": [
+          "PERSON_PRESENT",
+          "PERSON_IN_RESTRICTED_ZONE"
+        ]
+      },
+      "exceptions": [
+        "PERSON_TOO_SMALL"
+      ],
+      "evidence": {
+        "flags": [
+          "PERSON_PRESENT"
+        ],
+        "aggregation": "min"
+      },
+      "confirmation": {
+        "minimum_frames": 2,
+        "minimum_confidence": 0.6,
+        "time_window_seconds": 5
+      },
+      "incident": {
+        "type": "restricted_zone_entry",
+        "base_risk": 70
+      }
+    },
+    {
+      "rule_id": "HSE-PPE-001",
+      "name": "Travailleur sans casque",
+      "enabled": true,
+      "priority": 3,
+      "scope": "person",
+      "applies_to": {
+        "zones": [
+          "CONSTRUCTION",
+          "MACHINE_AREA",
+          "CRITICAL_AREA",
+          "GENERAL_AREA"
+        ]
+      },
+      "conditions": {
+        "all": [
+          "PERSON_PRESENT",
+          "HEAD_VISIBLE",
+          "NO_HELMET_ASSOCIATED",
+          "HELMET_REQUIRED"
+        ]
+      },
+      "exceptions": [
+        "PERSON_TOO_SMALL"
+      ],
+      "evidence": {
+        "flags": [
+          "PERSON_PRESENT",
+          "NO_HELMET_ASSOCIATED"
+        ],
+        "aggregation": "min"
+      },
+      "confirmation": {
+        "minimum_frames": 3,
+        "minimum_confidence": 0.6,
+        "time_window_seconds": 5
+      },
+      "incident": {
+        "type": "missing_helmet",
+        "base_risk": 60
+      }
+    },
+    {
+      "rule_id": "HSE-PPE-002",
+      "name": "Travailleur sans gilet de sécurité",
+      "enabled": true,
+      "priority": 4,
+      "scope": "person",
+      "applies_to": {
+        "zones": [
+          "CONSTRUCTION",
+          "MACHINE_AREA",
+          "CRITICAL_AREA",
+          "VEHICLE_AREA"
+        ]
+      },
+      "conditions": {
+        "all": [
+          "PERSON_PRESENT",
+          "TORSO_VISIBLE",
+          "NO_SAFETY_VEST_ASSOCIATED",
+          "SAFETY_VEST_REQUIRED"
+        ]
+      },
+      "exceptions": [
+        "PERSON_TOO_SMALL"
+      ],
+      "evidence": {
+        "flags": [
+          "PERSON_PRESENT",
+          "NO_SAFETY_VEST_ASSOCIATED"
+        ],
+        "aggregation": "min"
+      },
+      "confirmation": {
+        "minimum_frames": 3,
+        "minimum_confidence": 0.6,
+        "time_window_seconds": 5
+      },
+      "incident": {
+        "type": "missing_safety_vest",
+        "base_risk": 50
+      }
+    },
+    {
+      "rule_id": "HSE-HOLE-001",
+      "name": "Trou ou excavation non balisé",
+      "enabled": true,
+      "priority": 2,
+      "scope": "scene",
+      "applies_to": {
+        "zones": [
+          "*"
+        ]
+      },
+      "conditions": {
+        "all": [
+          "UNPROTECTED_HOLE"
+        ]
+      },
+      "exceptions": [
+        "LOW_VISIBILITY"
+      ],
+      "evidence": {
+        "flags": [
+          "UNPROTECTED_HOLE"
+        ],
+        "aggregation": "max"
+      },
+      "confirmation": {
+        "minimum_frames": 3,
+        "minimum_confidence": 0.6,
+        "time_window_seconds": 10
+      },
+      "incident": {
+        "type": "unprotected_hole",
+        "base_risk": 65
+      },
+      "note": "Nécessite les classes hole/excavation et barrier/safety_cone dans le modèle (dataset à constituer)."
+    },
+    {
+      "rule_id": "HSE-HEIGHT-001",
+      "name": "Travail en hauteur sans harnais",
+      "enabled": true,
+      "priority": 2,
+      "scope": "person",
+      "applies_to": {
+        "zones": [
+          "*"
+        ]
+      },
+      "conditions": {
+        "all": [
+          "PERSON_PRESENT",
+          "WORKING_AT_HEIGHT",
+          "NO_HARNESS_ASSOCIATED"
+        ]
+      },
+      "exceptions": [
+        "PERSON_TOO_SMALL"
+      ],
+      "evidence": {
+        "flags": [
+          "PERSON_PRESENT",
+          "NO_HARNESS_ASSOCIATED"
+        ],
+        "aggregation": "min"
+      },
+      "confirmation": {
+        "minimum_frames": 2,
+        "minimum_confidence": 0.6,
+        "time_window_seconds": 5
+      },
+      "incident": {
+        "type": "dangerous_work_at_height",
+        "base_risk": 80
+      },
+      "note": "Nécessite les classes ladder/scaffold et harness/no_harness."
+    },
+    {
+      "rule_id": "HSE-HEIGHT-002",
+      "name": "Travail en hauteur, harnais non vérifiable",
+      "enabled": true,
+      "priority": 3,
+      "scope": "person",
+      "applies_to": {
+        "zones": [
+          "*"
+        ]
+      },
+      "conditions": {
+        "all": [
+          "PERSON_PRESENT",
+          "WORKING_AT_HEIGHT",
+          "HARNESS_UNKNOWN"
+        ]
+      },
+      "exceptions": [
+        "PERSON_TOO_SMALL"
+      ],
+      "evidence": {
+        "flags": [
+          "PERSON_PRESENT"
+        ],
+        "aggregation": "min"
+      },
+      "confirmation": {
+        "minimum_frames": 3,
+        "minimum_confidence": 0.6,
+        "time_window_seconds": 5
+      },
+      "verification_only": true,
+      "incident": {
+        "type": "dangerous_work_at_height",
+        "base_risk": 60
+      },
+      "note": "Principe de la roadmap : situation incertaine → vérification humaine (tableau de bord uniquement, pas de vibration)."
+    }
+  ]
+}

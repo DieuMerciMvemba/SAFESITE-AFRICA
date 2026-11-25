@@ -1,0 +1,16 @@
+{
+  "version": "2.0",
+  "description": "Classes cibles du modèle SafeSite v2 et correspondance avec les noms des datasets publics. Une classe source absente de 'aliases' est ignorée (ex. Mask).",
+  "target_classes": ["person", "helmet", "no_helmet", "safety_vest", "no_safety_vest", "fire", "smoke", "vehicle", "machinery"],
+  "aliases": {
+    "person": ["person", "Person", "worker", "people", "human"],
+    "helmet": ["helmet", "Hardhat", "hardhat", "hard_hat", "hard-hat", "Helmet", "head_helmet"],
+    "no_helmet": ["no_helmet", "NO-Hardhat", "no-hardhat", "head", "no helmet", "without_helmet"],
+    "safety_vest": ["safety_vest", "Safety Vest", "vest", "Vest", "safety-vest", "reflective_vest"],
+    "no_safety_vest": ["no_safety_vest", "NO-Safety Vest", "no-vest", "no vest"],
+    "fire": ["fire", "Fire", "flame", "flames"],
+    "smoke": ["smoke", "Smoke"],
+    "vehicle": ["vehicle", "car", "truck", "Truck"],
+    "machinery": ["machinery", "excavator", "Excavator", "loader", "bulldozer", "crane", "dump truck"]
+  }
+}

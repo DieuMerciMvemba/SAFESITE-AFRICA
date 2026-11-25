@@ -1,0 +1,31 @@
+{
+  "version": "1.0",
+  "description": "Zones du site pilote. Les polygones sont en coordonnées normalisées (0 à 1) de l'image de chaque caméra.",
+  "site_id": "site-001",
+  "default_zone_id": "zone-chantier",
+  "devices": {
+    "safesite-device-001": "zone-chantier"
+  },
+  "zones": [
+    {
+      "zone_id": "zone-bureau",
+      "type": "OFFICE",
+      "required_ppe": [],
+      "restricted_areas": []
+    },
+    {
+      "zone_id": "zone-chantier",
+      "type": "CONSTRUCTION",
+      "required_ppe": ["helmet", "safety_vest"],
+      "restricted_areas": []
+    },
+    {
+      "zone_id": "zone-engins",
+      "type": "MACHINE_AREA",
+      "required_ppe": ["helmet", "safety_vest"],
+      "restricted_areas": [
+        { "area_id": "perimetre-pelleteuse", "polygon": [[0.6, 0.5], [1.0, 0.5], [1.0, 1.0], [0.6, 1.0]] }
+      ]
+    }
+  ]
+}

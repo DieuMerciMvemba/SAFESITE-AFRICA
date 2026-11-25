@@ -1,0 +1,58 @@
+{
+  "version": "1.0",
+  "description": "Configuration du service IA local (Raspberry Pi). Chemins relatifs au dossier pole_ia/.",
+  "host": "0.0.0.0",
+  "port": 5001,
+  "model_path": "models/safesite_yolov8n.onnx",
+  "num_threads": 4,
+  "temporal_confirmation": true,
+  "max_image_mb": 10,
+  "allowed_mime_types": [
+    "image/jpeg",
+    "image/png"
+  ],
+  "min_image_side_px": 240,
+  "max_capture_age_seconds": 86400,
+  "known_devices": [
+    "safesite-device-001"
+  ],
+  "cors_allowed_origins": [
+    "*"
+  ],
+  "backend": {
+    "enabled": true,
+    "base_url": "http://127.0.0.1:5000/api/v1",
+    "timeout_seconds": 2.0,
+    "api_token_env": "SAFESITE_API_TOKEN"
+  },
+  "delivery": {
+    "async": true,
+    "outbox_dir": "outbox",
+    "retry_interval_seconds": 15,
+    "send_detections": true
+  },
+  "iot_fallback": {
+    "enabled": false,
+    "alert_url": "http://192.168.4.20/alert",
+    "timeout_seconds": 1.0,
+    "min_priority": "HIGH"
+  },
+  "local_alarm": {
+    "enabled": false,
+    "buzzer_gpio_pin": 17,
+    "min_priority": "CRITICAL",
+    "duration_seconds": 3
+  },
+  "storage_root": null,
+  "camera": {
+    "enabled_at_start": false,
+    "source": 0,
+    "device_id": "safesite-device-001",
+    "interval_seconds": 1.0,
+    "history_size": 50,
+    "save_all_frames": false,
+    "jpeg_quality": 80,
+    "storage_dir": "storage",
+    "_aide": "source : 0 = webcam / caméra Pi, http://<ip>:81/stream (ESP32-CAM), rtsp://..., dossier d'images ou fichier vidéo"
+  }
+}

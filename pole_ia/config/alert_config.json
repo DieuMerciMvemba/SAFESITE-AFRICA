@@ -1,0 +1,19 @@
+{
+  "version": "1.0",
+  "description": "Politique d'alerte (contrat section 8.2, Document 09). Un canal n'est demandé que s'il est disponible.",
+  "available_channels": ["local_vibration", "local_sound", "supervisor_notification", "dashboard"],
+  "actions": {
+    "INFO":     { "create_incident": false, "channels": [], "acknowledgement_required": false },
+    "MEDIUM":   { "create_incident": true,  "channels": ["dashboard"], "acknowledgement_required": false },
+    "HIGH":     { "create_incident": true,  "channels": ["local_vibration", "supervisor_notification", "dashboard"], "acknowledgement_required": true },
+    "CRITICAL": { "create_incident": true,  "channels": ["local_vibration", "local_sound", "supervisor_notification", "dashboard"], "acknowledgement_required": true }
+  },
+  "deduplication": {
+    "window_seconds": 120,
+    "keys": ["incident_type", "device_id", "zone_id"]
+  },
+  "verification": {
+    "low_confidence_max_channels": ["dashboard"]
+  },
+  "queue_dir": "../outbox"
+}

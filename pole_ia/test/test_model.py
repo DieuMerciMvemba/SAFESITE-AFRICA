@@ -75,42 +75,39 @@ def preprocess(img_bgr):
 
 def postprocess(raw_output, orig_shape, ratio, pad, conf_thresh=0.25, iou_thresh=0.45):
     """
-    Décodage de la sortie YOLOv8 [1, 14, 8400]
-    Application de NMS et re-projection sur l'image d'origine.
+    Décodage vectorisé de la sortie YOLOv8 [1, 14, 8400],
+    application de NMS et re-projection sur l'image d'origine.
     """
     orig_h, orig_w = orig_shape[:2]
     dw, dh = pad
 
     # raw_output[0] a la forme [1, 14, 8400] -> squeeze(0) donne [14, 8400] -> .T donne [8400, 14]
     preds = raw_output[0].squeeze(0).T
+    scores_matrix = preds[:, 4:]
+    class_ids = np.argmax(scores_matrix, axis=1)
+    max_scores = scores_matrix[np.arange(len(preds)), class_ids]
 
-    boxes = []
-    confidences = []
-    class_ids = []
+    mask = max_scores >= conf_thresh
+    if not np.any(mask):
+        return []
 
-    for pred in preds:
-        scores = pred[4:]  # 10 scores de classes
-        class_id = int(np.argmax(scores))
-        conf = float(scores[class_id])
+    filtered_preds = preds[mask]
+    filtered_scores = max_scores[mask]
+    filtered_cids = class_ids[mask]
 
-        if conf >= conf_thresh:
-            cx, cy, w, h = pred[0], pred[1], pred[2], pred[3]
+    cx = filtered_preds[:, 0]
+    cy = filtered_preds[:, 1]
+    w = filtered_preds[:, 2]
+    h = filtered_preds[:, 3]
 
-            # Re-projection vers les coordonnées de l'image d'origine
-            x1 = ((cx - w / 2) - dw) / ratio
-            y1 = ((cy - h / 2) - dh) / ratio
-            w_orig = w / ratio
-            h_orig = h / ratio
+    x1 = np.clip(((cx - w / 2) - dw) / ratio, 0, orig_w - 1)
+    y1 = np.clip(((cy - h / 2) - dh) / ratio, 0, orig_h - 1)
+    w_orig = np.minimum(orig_w - x1, w / ratio)
+    h_orig = np.minimum(orig_h - y1, h / ratio)
 
-            # Bornage dans les dimensions réelles
-            x1 = max(0, min(orig_w - 1, x1))
-            y1 = max(0, min(orig_h - 1, y1))
-            w_orig = min(orig_w - x1, w_orig)
-            h_orig = min(orig_h - y1, h_orig)
-
-            boxes.append([int(x1), int(y1), int(w_orig), int(h_orig)])
-            confidences.append(conf)
-            class_ids.append(class_id)
+    boxes = np.stack([x1, y1, w_orig, h_orig], axis=1).astype(int).tolist()
+    confidences = filtered_scores.astype(float).tolist()
+    cids = filtered_cids.astype(int).tolist()
 
     # Application de la Non-Maximum Suppression (NMS)
     indices = cv2.dnn.NMSBoxes(boxes, confidences, conf_thresh, iou_thresh)
@@ -119,8 +116,8 @@ def postprocess(raw_output, orig_shape, ratio, pad, conf_thresh=0.25, iou_thresh
     if len(indices) > 0:
         for i in indices.flatten():
             detections.append({
-                "class_id": class_ids[i],
-                "class_name": CLASSES.get(class_ids[i], "inconnu"),
+                "class_id": cids[i],
+                "class_name": CLASSES.get(cids[i], "inconnu"),
                 "confidence": confidences[i],
                 "box": boxes[i]  # [x, y, w, h]
             })

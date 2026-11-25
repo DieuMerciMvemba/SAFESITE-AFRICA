@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Environnements virtuels
+.venv/
+venv/
+env/
+
+# Données runtime générées par le service IA
+pole_ia/outbox/
+pole_ia/storage/
+pole_ia/tests/captures/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

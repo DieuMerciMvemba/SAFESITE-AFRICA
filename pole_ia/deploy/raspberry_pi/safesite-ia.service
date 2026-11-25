@@ -1,0 +1,22 @@
+[Unit]
+Description=SafeSite Africa - Service IA local (detection HSE hors ligne)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__ROOT__
+ExecStart=__VENV__/bin/python -m pole_ia.service.server --config __ROOT__/pole_ia/config/ia_service.json
+Restart=always
+RestartSec=3
+# Le service doit redémarrer seul après une coupure de courant ou une erreur.
+Environment=PYTHONUNBUFFERED=1
+Environment=OMP_NUM_THREADS=4
+# Jeton d'accès à l'API commune (à définir dans /etc/safesite-ia.env si utilisé)
+EnvironmentFile=-/etc/safesite-ia.env
+Nice=-5
+MemoryMax=900M
+
+[Install]
+WantedBy=multi-user.target

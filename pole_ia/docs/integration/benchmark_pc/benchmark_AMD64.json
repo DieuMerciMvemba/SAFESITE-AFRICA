@@ -1,0 +1,53 @@
+{
+  "date": "2026-11-25 18:46",
+  "plateforme": {
+    "machine": "AMD64",
+    "system": "Windows 10",
+    "python": "3.11.15",
+    "cpu_count": 4
+  },
+  "images": 4,
+  "runs": 30,
+  "modeles": [
+    {
+      "model": "safesite_yolov8n.onnx",
+      "taille_mo": 12.8,
+      "threads": 4,
+      "chargement_ms": 340.7,
+      "inference_ms": {
+        "p50": 102.0,
+        "p95": 113.6,
+        "max": 137
+      },
+      "pipeline_complet_ms": {
+        "p50": 139.9,
+        "p95": 151.9,
+        "max": 154.0
+      },
+      "images_par_seconde": 7.1,
+      "memoire_rss_mo": 164.2,
+      "memoire_ajoutee_mo": 105.6,
+      "temperature_c": null
+    },
+    {
+      "model": "safesite_yolov8n_int8.onnx",
+      "taille_mo": 3.7,
+      "threads": 4,
+      "chargement_ms": 255.1,
+      "inference_ms": {
+        "p50": 77.5,
+        "p95": 94.8,
+        "max": 112
+      },
+      "pipeline_complet_ms": {
+        "p50": 113.0,
+        "p95": 131.3,
+        "max": 137.5
+      },
+      "images_par_seconde": 8.8,
+      "memoire_rss_mo": 127.2,
+      "memoire_ajoutee_mo": 54.6,
+      "temperature_c": null
+    }
+  ]
+}

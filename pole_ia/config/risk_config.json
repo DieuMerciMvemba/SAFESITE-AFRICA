@@ -1,0 +1,70 @@
+{
+  "version": "1.1",
+  "description": "Paramètres du Risk Engine (Document 08). Seuils = contrat SAFESITE-INT-001 section 5.3.",
+  "levels": {
+    "INFO": {
+      "min": 0,
+      "max": 24
+    },
+    "MEDIUM": {
+      "min": 25,
+      "max": 49
+    },
+    "HIGH": {
+      "min": 50,
+      "max": 74
+    },
+    "CRITICAL": {
+      "min": 75,
+      "max": 100
+    }
+  },
+  "zone_modifiers": {
+    "OFFICE": 0,
+    "GENERAL_AREA": 5,
+    "CONSTRUCTION": 15,
+    "VEHICLE_AREA": 15,
+    "MACHINE_AREA": 20,
+    "CRITICAL_AREA": 30
+  },
+  "activity_modifiers": {
+    "PERSON_NEAR_VEHICLE": 20,
+    "WORKING_AT_HEIGHT": 25,
+    "PERSON_NEAR_FIRE": 10,
+    "PERSON_NEAR_HOLE": 20
+  },
+  "temporal_modifiers": [
+    {
+      "min_seconds": 0,
+      "modifier": 0
+    },
+    {
+      "min_seconds": 5,
+      "modifier": 5
+    },
+    {
+      "min_seconds": 30,
+      "modifier": 10
+    },
+    {
+      "min_seconds": 120,
+      "modifier": 15
+    }
+  ],
+  "multi_hazard_modifier": 10,
+  "aggravations": [
+    {
+      "all": [
+        "missing_helmet",
+        "PERSON_NEAR_VEHICLE"
+      ],
+      "modifier": 0,
+      "note": "déjà couvert par activity_modifiers ; à ajuster avec les responsables HSE"
+    }
+  ],
+  "decision_confidence": {
+    "model_weight": 0.6,
+    "temporal_weight": 0.4,
+    "verify_below": 0.55
+  }
+}
