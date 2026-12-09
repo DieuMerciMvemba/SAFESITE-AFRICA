@@ -38,6 +38,7 @@ import base64
 import binascii
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -60,10 +61,95 @@ from pole_ia.service.local_alarm import IotFallback, LocalBuzzer
 from pole_ia.tools import system_monitor as sm
 
 POLE_IA = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = POLE_IA.parent
 DEFAULT_CONFIG = POLE_IA / "config" / "ia_service.json"
 SERVICE_VERSION = "1.0"
 log = logging.getLogger("safesite.ia")
 VIEWER_HTML = (Path(__file__).resolve().parent / "camera_viewer.html").read_text(encoding="utf-8")
+
+
+def _parse_bool(value: str) -> bool:
+    return value.strip().lower() in ("1", "true", "yes", "on", "oui")
+
+
+def load_dotenv_file(paths: Optional[List[Path]] = None, env: Optional[Dict[str, str]] = None) -> List[Path]:
+    """Charge les fichiers .env (sans dépendance externe) sans écraser les variables déjà définies."""
+    target = os.environ if env is None else env
+    candidates = paths if paths is not None else [PROJECT_ROOT / ".env", POLE_IA / ".env"]
+    loaded: List[Path] = []
+    for path in candidates:
+        if not path.is_file():
+            continue
+        for raw_line in path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            if line.startswith("export "):
+                line = line[7:].strip()
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                val = val[1:-1]
+            if key and key not in target:
+                target[key] = val
+        loaded.append(path)
+    return loaded
+
+
+def apply_env_overrides(cfg: dict, env: Optional[Dict[str, str]] = None) -> dict:
+    """Applique les variables d'environnement SAFESITE_* par-dessus la configuration JSON."""
+    src = os.environ if env is None else env
+
+    def get(name: str) -> Optional[str]:
+        v = src.get(name)
+        return v.strip() if v is not None and v.strip() != "" else None
+
+    if (v := get("SAFESITE_IA_HOST")) is not None:
+        cfg["host"] = v
+    if (v := get("SAFESITE_IA_PORT")) is not None:
+        cfg["port"] = int(v)
+    if (v := get("SAFESITE_MODEL_PATH")) is not None:
+        cfg["model_path"] = v
+    if (v := get("SAFESITE_CORS_ORIGINS")) is not None:
+        cfg["cors_allowed_origins"] = [o.strip() for o in v.split(",") if o.strip()]
+
+    backend = cfg.setdefault("backend", {})
+    if (v := get("SAFESITE_BACKEND_URL")) is not None:
+        backend["base_url"] = v
+    if (v := get("SAFESITE_BACKEND_ENABLED")) is not None:
+        backend["enabled"] = _parse_bool(v)
+
+    iot = cfg.setdefault("iot_fallback", {})
+    if (v := get("SAFESITE_IOT_ALERT_URL")) is not None:
+        iot["alert_url"] = v
+    if (v := get("SAFESITE_IOT_FALLBACK_ENABLED")) is not None:
+        iot["enabled"] = _parse_bool(v)
+
+    cam = cfg.setdefault("camera", {})
+    if (v := get("SAFESITE_CAMERA_SOURCE")) is not None:
+        cam["source"] = int(v) if v.isdigit() else v
+    if (v := get("SAFESITE_CAMERA_ENABLED_AT_START")) is not None:
+        cam["enabled_at_start"] = _parse_bool(v)
+    if (v := get("SAFESITE_SITE_ID")) is not None:
+        cfg["site_id"] = v
+    if (v := get("SAFESITE_ALERT_CHANNELS")) is not None:
+        cfg["alert_channels"] = [c.strip() for c in v.split(",") if c.strip()]
+    if (v := get("SAFESITE_DEVICE_ID")) is not None:
+        cam["device_id"] = v
+        known = cfg.setdefault("known_devices", [])
+        if v not in known:
+            known.append(v)
+
+    return cfg
+
+
+def load_service_config(path: Path = DEFAULT_CONFIG, load_dotenv: bool = True) -> dict:
+    """Charge ia_service.json puis applique .env et les variables d'environnement."""
+    if load_dotenv:
+        load_dotenv_file()
+    cfg = json.loads(Path(path).read_text(encoding="utf-8"))
+    return apply_env_overrides(cfg)
 
 
 def api_error(http_status: int, code: str, message: str, details: Any = None):
@@ -95,7 +181,9 @@ class IAService:
         self.cfg = config
         self.pipeline = pipeline or SafeSitePipeline(
             model_path=POLE_IA / config.get("model_path", "models/safesite_yolov8n.onnx"),
-            temporal_confirmation=bool(config.get("temporal_confirmation", True)))
+            temporal_confirmation=bool(config.get("temporal_confirmation", True)),
+            site_id=config.get("site_id"),
+            alert_channels=config.get("alert_channels"))
         backend = config.get("backend", {})
         if client is None and backend.get("enabled", True):
             client = BackendClient.from_config(backend)
@@ -110,16 +198,22 @@ class IAService:
         storage = config.get("storage_root")
         self.storage_root = Path(storage) if storage else None
         cam_cfg = config.get("camera", {})
-        cam_dir = cam_cfg.get("storage_dir") or storage or "storage"
-        cam_dir = Path(cam_dir)
-        self.camera = CameraStream(self, cam_cfg, cam_dir if cam_dir.is_absolute() else POLE_IA / cam_dir)
+        img_cfg = config.get("images", {})
+        img_dir = Path(img_cfg.get("storage_dir") or cam_cfg.get("storage_dir") or storage or "storage")
+        self.image_dir = img_dir if img_dir.is_absolute() else POLE_IA / img_dir
+        # Envoi des images au backend (POST /images) quand l'IA capture elle-même l'image :
+        # "incidents" = seulement les preuves d'incident, "all" = toutes, "none" = jamais.
+        self.upload_images = str(img_cfg.get("upload_to_backend", "incidents")).lower()
+        if self.upload_images not in ("incidents", "all", "none"):
+            raise ValueError("images.upload_to_backend doit valoir incidents, all ou none")
+        self.camera = CameraStream(self, cam_cfg, self.image_dir)
         self._lock = threading.Lock()
         self.started_at = time.time()
         self.processed = 0
 
     @classmethod
     def from_config(cls, path: Path = DEFAULT_CONFIG, **overrides) -> "IAService":
-        cfg = json.loads(Path(path).read_text(encoding="utf-8"))
+        cfg = load_service_config(path)
         cfg.update({k: v for k, v in overrides.items() if v is not None})
         return cls(cfg)
 
@@ -132,6 +226,31 @@ class IAService:
         if root not in target.parents:        # protection contre ../../
             raise PermissionError("storage_uri hors du dossier de stockage")
         return target.read_bytes()
+
+    def save_local_image(self, image_id: str, data, captured_at: str) -> Tuple[Optional[str], Optional[Path]]:
+        """Enregistre l'image dans storage/images/AAAA/MM/JJ/<image_id>.<ext> (contrat §7.2).
+
+        ``data`` : octets JPEG/PNG ou tableau OpenCV. Retourne (storage_uri local, chemin) ou
+        (None, None) si l'écriture échoue (contrat §7.5 : ne pas déclarer une image non écrite).
+        """
+        import cv2
+        cap = parse_iso(captured_at) or datetime.now(timezone.utc)
+        if isinstance(data, (bytes, bytearray)):
+            ext, payload = (".png" if sniff_mime(bytes(data)) == "image/png" else ".jpg"), bytes(data)
+        else:
+            ok, buf = cv2.imencode(".jpg", data, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            if not ok:
+                return None, None
+            ext, payload = ".jpg", buf.tobytes()
+        uri = f"images/{cap:%Y/%m/%d}/{image_id}{ext}"
+        path = self.image_dir / uri
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(payload)
+        except OSError as exc:
+            log.error("Écriture de l'image %s impossible : %s", image_id, exc)
+            return None, None
+        return uri, path
 
     def check_metadata(self, image_id, device_id, captured_at) -> Tuple[List[str], List[str]]:
         errors, warnings = [], []
@@ -164,7 +283,8 @@ class IAService:
             res = self.pipeline.process(data, image_id=image_id, captured_at=captured_at,
                                         storage_uri=storage_uri, zone_id=zone_id, device_id=device_id)
             self.processed += 1
-        if keep_evidence is not None and not keep_evidence(res):
+        kept = keep_evidence is None or bool(keep_evidence(res))
+        if not kept:
             if evidence_path is not None:
                 try:
                     Path(evidence_path).unlink()
@@ -174,7 +294,15 @@ class IAService:
         if not keep_scene:
             res.pop("_scene", None)
         incidents = res["incidents_created"] + res["incidents_updated"]
-        self.delivery.submit(res["detection"] if self.send_detections else None, incidents, res["alerts"])
+        upload = None
+        if kept and evidence_path is not None and self.upload_images != "none" and Path(evidence_path).is_file():
+            ev = Path(evidence_path)
+            upload = {"image_id": image_id, "device_id": device_id, "captured_at": captured_at,
+                      "path": str(ev.resolve()), "storage_uri": storage_uri,
+                      "mime_type": "image/png" if ev.suffix.lower() == ".png" else "image/jpeg",
+                      "file_size_bytes": ev.stat().st_size, "incident_ids": [i["incident_id"] for i in incidents]}
+        self.delivery.submit(res["detection"] if self.send_detections else None, incidents, res["alerts"],
+                             image=upload)
 
         fallback = {}
         if res["alerts"] and self.delivery.backend_online is False:
@@ -253,7 +381,14 @@ def create_blueprint(service: IAService) -> Blueprint:
             return api_error(415, "UNSUPPORTED_MEDIA_TYPE", "Formats acceptés : JPEG, PNG.")
 
         start = time.perf_counter()
-        res = service.analyze(data, image_id, device_id, captured_at, storage_uri, zone_id)
+        evidence_path, keep = None, None
+        if not storage_uri and service.upload_images != "none":
+            # image reçue directement par l'IA (pas encore déposée au backend par l'IoT) :
+            # on la garde localement et on l'envoie au backend avant les JSON (contrat §6.3, §12)
+            storage_uri, evidence_path = service.save_local_image(image_id, data, captured_at)
+            keep = lambda r: service.upload_images == "all" or bool(r["incidents_created"] or r["incidents_updated"])
+        res = service.analyze(data, image_id, device_id, captured_at, storage_uri, zone_id,
+                              keep_evidence=keep, evidence_path=evidence_path)
         total_ms = int((time.perf_counter() - start) * 1000)
         det = res["detection"]
         h, w = det["image"]["height"], det["image"]["width"]
@@ -451,7 +586,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s : %(message)s")
 
-    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    cfg = load_service_config(Path(args.config))
     if args.model:
         cfg["model_path"] = args.model
     if args.backend:

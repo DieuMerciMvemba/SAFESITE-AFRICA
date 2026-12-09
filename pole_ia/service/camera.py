@@ -284,10 +284,6 @@ class CameraStream:
             self._source = None
             self.error = f"Reconnexion impossible : {exc}"
 
-    def _evidence_path(self, image_id: str, now: datetime):
-        uri = f"images/{now:%Y/%m/%d}/{image_id}.jpg"
-        return uri, (self.storage_dir / uri) if self.storage_dir else None
-
     def _process(self, frame: np.ndarray, device_id: str, zone_id: Optional[str]) -> None:
         from pole_ia.pipeline import annotate
         from pole_ia.service.server import local_alert_summary
@@ -295,21 +291,12 @@ class CameraStream:
         image_id = new_uuid()
         now = datetime.now(timezone.utc)
         captured_at = to_iso(now)
-        uri, path = self._evidence_path(image_id, now)
-        if path is not None:                    # on enregistre d'abord : l'incident référencera une image existante
-            path.parent.mkdir(parents=True, exist_ok=True)
-            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
-            if ok:
-                buf.tofile(str(path))
-            else:
-                uri, path = None, None
-        else:
-            uri = None
-
+        uri, path = self.service.save_local_image(image_id, frame, captured_at)   # avant l'analyse : l'incident
+                                                                                # référencera une image existante
         start = time.perf_counter()
         res = self.service.analyze(frame, image_id, device_id, captured_at, uri, zone_id, keep_scene=True,
-                                   keep_evidence=lambda r: self.save_all or bool(r["incidents_created"] or
-                                                                                 r["incidents_updated"]),
+                                   keep_evidence=lambda r: (self.save_all or self.service.upload_images == "all"
+                                                          or bool(r["incidents_created"] or r["incidents_updated"])),
                                    evidence_path=path)
         total_ms = int((time.perf_counter() - start) * 1000)
         scene = res.pop("_scene", None)

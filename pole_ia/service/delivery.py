@@ -8,6 +8,12 @@ Conservation locale et synchronisation (contrat §9) :
      avec synchronization.state = "synced" ;
   3. sans réseau, il reste « pending » et un fil de fond réessaie régulièrement ;
   4. les identifiants ne changent jamais : un renvoi est idempotent (pas de doublon).
+
+Images (contrat §6.3, §7 et §12) : quand l'IA capture elle-même l'image (caméra branchée sur le
+service, sans pôle IoT devant), le fichier est d'abord enregistré localement puis envoyé par
+POST /images AVANT la détection qui le référence. La ``storage_uri`` renvoyée par le backend
+remplace la référence locale dans la détection et l'incident encore en attente. Les JSON ne
+contiennent jamais l'image elle-même, seulement ``image_id`` + ``storage_uri``.
 """
 
 from __future__ import annotations
@@ -25,10 +31,10 @@ from pole_ia.service.backend_client import OFFLINE, REJECTED, SENT, BackendClien
 
 log = logging.getLogger("safesite.delivery")
 
-#: ordre d'envoi : une alerte référence un incident, qui référence une détection
-KINDS = ("detections", "incidents", "alerts")
-ENDPOINTS = {"detections": "/detections", "incidents": "/incidents", "alerts": "/alerts"}
-ID_FIELDS = {"detections": "detection_id", "incidents": "incident_id", "alerts": "alert_id"}
+#: ordre d'envoi : image → détection (réf. image) → incident (réf. détection) → alerte (réf. incident)
+KINDS = ("images", "detections", "incidents", "alerts")
+ENDPOINTS = {"images": "/images", "detections": "/detections", "incidents": "/incidents", "alerts": "/alerts"}
+ID_FIELDS = {"images": "image_id", "detections": "detection_id", "incidents": "incident_id", "alerts": "alert_id"}
 
 
 class DeliveryManager:
@@ -74,7 +80,11 @@ class DeliveryManager:
         return sorted((self.root / "pending" / kind).glob("*.json"), key=lambda p: p.stat().st_mtime)
 
     # ------------------------------------------------------------------ envoi
-    def submit(self, detection: Optional[dict], incidents: List[dict], alerts: List[dict]) -> None:
+    def submit(self, detection: Optional[dict], incidents: List[dict], alerts: List[dict],
+               image: Optional[dict] = None) -> None:
+        """``image`` : {image_id, device_id, captured_at, path, mime_type, storage_uri} à envoyer d'abord."""
+        if image is not None:
+            self.store("images", image)
         if detection is not None:
             self.store("detections", detection)
         for inc in incidents:
@@ -101,9 +111,19 @@ class DeliveryManager:
                         payload = json.loads(path.read_text(encoding="utf-8"))
                     except (OSError, ValueError):
                         continue
-                    res = self.client.post(ENDPOINTS[kind], payload)
+                    if kind == "images":
+                        res = self._send_image(payload)
+                    else:
+                        res = self.client.post(ENDPOINTS[kind], payload)
                     if res.outcome == SENT:
                         self.backend_online = True
+                        if kind == "images":
+                            remote = (res.body or {}).get("storage_uri") if isinstance(res.body, dict) else None
+                            payload["remote_storage_uri"] = remote or payload.get("storage_uri")
+                            payload["received_at"] = (res.body or {}).get("received_at") \
+                                if isinstance(res.body, dict) else None
+                            if remote:
+                                self._relink_image(payload["image_id"], remote)
                         if kind == "incidents":
                             payload["synchronization"] = {"state": "synced", "last_synced_at": utc_now_iso()}
                         self._write(self._path("synced", kind, path.stem), payload)
@@ -114,6 +134,9 @@ class DeliveryManager:
                         payload["_rejection"] = {"status": res.status, "body": res.body, "at": utc_now_iso()}
                         if kind == "incidents":
                             payload["synchronization"] = {"state": "failed", "last_synced_at": None}
+                        if kind == "images":
+                            # contrat §7.5 : ne pas annoncer au backend une image qu'il n'a pas enregistrée
+                            self._relink_image(payload["image_id"], None)
                         self._write(self._path("rejected", kind, path.stem), payload)
                         path.unlink(missing_ok=True)
                         result["rejected"] += 1
@@ -124,6 +147,29 @@ class DeliveryManager:
                         result["pending"] = sum(len(self.pending(k)) for k in KINDS)
                         return result          # backend indisponible : on réessaiera plus tard
         return result
+
+    def _send_image(self, item: dict):
+        from pole_ia.service.backend_client import SendResult
+        path = Path(item.get("path") or "")
+        if not path.is_file():                 # contrat INT-13 : image manquante → erreur enregistrée
+            return SendResult(REJECTED, None, {"error": {"code": "IMAGE_MISSING",
+                                                         "message": f"Fichier local absent : {path.name}"}})
+        fields = {"image_id": item["image_id"], "device_id": item["device_id"], "captured_at": item["captured_at"]}
+        return self.client.post_image(ENDPOINTS["images"], fields, path, path.name,
+                                      item.get("mime_type", "image/jpeg"))
+
+    def _relink_image(self, image_id: str, storage_uri: Optional[str]) -> None:
+        """Remplace la référence d'image dans les détections / incidents encore en attente."""
+        for kind, getter in (("detections", lambda d: d.get("image")), ("incidents", lambda d: d.get("evidence"))):
+            for path in self.pending(kind):
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                ref = getter(payload)
+                if ref and ref.get("image_id") == image_id and ref.get("storage_uri") != storage_uri:
+                    ref["storage_uri"] = storage_uri
+                    self._write(path, payload)
 
     # ------------------------------------------------------------------ fil de fond
     def _ensure_thread(self) -> None:

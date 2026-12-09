@@ -121,7 +121,8 @@ class TestCameraEndpoints(CameraTestBase):
         self.start(c)
         self.assertTrue(wait_until(lambda: self.service.camera.frames_processed >= 3))
         c.post(f"{API}/stop")
-        self.assertEqual(list((self.tmp / "storage").rglob("*.jpg")), [])
+        self.assertEqual(list((self.tmp / "ia_storage").rglob("*.jpg")), [])
+        self.assertEqual(list((self.tmp / "storage").rglob("*.jpg")), [])      # rien envoyé au backend
         f = c.get(f"{API}/frames?limit=1").get_json()["frames"][0]
         self.assertIsNone(f["evidence_uri"])
 
@@ -168,10 +169,14 @@ class TestCameraIncidents(CameraTestBase):
         self.assertEqual(first["incidents"][0]["incident_type"], "missing_helmet")
         self.assertTrue(first["local_alert"]["required"])
         # la preuve existe sur disque et l'incident y fait référence
-        self.assertTrue((self.tmp / "storage" / first["evidence_uri"]).is_file())
+        self.assertTrue((self.tmp / "ia_storage" / first["evidence_uri"]).is_file())
         # l'incident au backend (mis à jour par les images suivantes) pointe vers une preuve existante
         inc = next(iter(self.db["incidents"].values()))
         self.assertIn(inc["evidence"]["storage_uri"], {f["evidence_uri"] for f in inc_frames})
+        self.assertTrue((self.tmp / "ia_storage" / inc["evidence"]["storage_uri"]).is_file())
+        # l'image de preuve a été envoyée au backend (POST /images) et y est rangée au même endroit
+        self.assertIn(inc["evidence"]["image_id"], self.db["images"])
+        self.assertEqual(self.db["images"][inc["evidence"]["image_id"]]["storage_uri"], inc["evidence"]["storage_uri"])
         self.assertTrue((self.tmp / "storage" / inc["evidence"]["storage_uri"]).is_file())
 
     def test_live_over_http(self):

@@ -30,7 +30,7 @@ CLIP_STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
 class SceneAnalyzer:
     """Analyseur désactivé (comportement par défaut)."""
     enabled = False
-    model_name: Optional[str] = None
+    model_name: str = "none"
 
     def should_run(self, scene) -> bool:
         return False

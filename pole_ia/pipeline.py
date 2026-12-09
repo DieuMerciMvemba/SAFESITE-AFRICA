@@ -59,6 +59,8 @@ class SafeSitePipeline:
         outbox_dir: Union[str, Path, None] = None,
         detector: Optional[Detector] = None,
         scene_analyzer: Optional[SceneAnalyzer] = None,
+        site_id: Optional[str] = None,
+        alert_channels: Optional[List[str]] = None,
     ):
         config_dir = Path(config_dir)
         self.device_id = device_id
@@ -70,8 +72,12 @@ class SafeSitePipeline:
         self.risk = RiskEngine(config_dir / "risk_config.json")
         outbox = Outbox(outbox_dir) if outbox_dir else None
         self.alerts = AlertEngine(config_dir / "alert_config.json", outbox=outbox)
+        if alert_channels is not None:
+            self.alerts.available = set(alert_channels)
         with open(config_dir / "site_zones.json", encoding="utf-8") as fh:
             self.site = json.load(fh)
+        if site_id:
+            self.site["site_id"] = site_id
 
     def reset(self) -> None:
         """Oublie l'historique temporel et les incidents ouverts (images indépendantes)."""

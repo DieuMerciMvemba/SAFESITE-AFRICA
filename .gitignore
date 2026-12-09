@@ -6,10 +6,13 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 
-# Environnements virtuels
+# Environnements virtuels et secrets locaux
 .venv/
 venv/
 env/
+.env
+.env.local
+!.env.example
 
 # Données runtime générées par le service IA
 pole_ia/outbox/

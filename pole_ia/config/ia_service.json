@@ -21,7 +21,7 @@
   ],
   "backend": {
     "enabled": true,
-    "base_url": "http://127.0.0.1:5000/api/v1",
+    "base_url": "http://10.100.138.152:3001/api/v1",
     "timeout_seconds": 2.0,
     "api_token_env": "SAFESITE_API_TOKEN"
   },
@@ -52,7 +52,11 @@
     "history_size": 50,
     "save_all_frames": false,
     "jpeg_quality": 80,
-    "storage_dir": "storage",
     "_aide": "source : 0 = webcam / caméra Pi, http://<ip>:81/stream (ESP32-CAM), rtsp://..., dossier d'images ou fichier vidéo"
+  },
+  "images": {
+    "storage_dir": "storage",
+    "upload_to_backend": "incidents",
+    "_aide": "Quand l'IA capture l'image elle-même (caméra branchée sur le service ou image envoyée à /analyze sans storage_uri), elle l'enregistre dans storage/images/AAAA/MM/JJ/ puis l'envoie au backend par POST /images avant les JSON. incidents = seulement les preuves d'incident, all = toutes les images, none = jamais."
   }
 }

@@ -77,6 +77,7 @@ class ServiceTestBase(unittest.TestCase):
             "max_image_mb": 1, "known_devices": ["safesite-device-001", "dev-2"],
             "min_image_side_px": 240, "max_capture_age_seconds": 86400,
             "storage_root": str(self.tmp / "storage"),
+            "images": {"storage_dir": str(self.tmp / "ia_storage"), "upload_to_backend": "incidents"},
             "delivery": {"outbox_dir": str(self.tmp / "outbox"), "async": async_delivery,
                          "retry_interval_seconds": 0.2, "send_detections": True},
             "iot_fallback": {"enabled": False}, "local_alarm": {"enabled": False},
@@ -113,7 +114,7 @@ class TestEndToEnd(ServiceTestBase):
         inc = next(iter(self.db["incidents"].values()))
         self.assertEqual(inc["detection_id"], body["detection_id"])
         self.assertEqual(inc["evidence"]["image_id"], body["image_id"])
-        self.assertEqual(self.service.delivery.counts()["pending"], {"detections": 0, "incidents": 0, "alerts": 0})
+        self.assertEqual(self.service.delivery.counts()["pending"], {"images": 0, "detections": 0, "incidents": 0, "alerts": 0})
         synced = list((self.tmp / "outbox" / "synced" / "incidents").glob("*.json"))
         self.assertEqual(json.loads(synced[0].read_text())["synchronization"]["state"], "synced")
 
@@ -241,7 +242,7 @@ class TestOffline(ServiceTestBase):
         self.assertEqual(r.status_code, 200)
         self.assertTrue(body["local_alert"]["required"])         # l'alerte locale ne dépend pas du réseau
         pending = self.service.delivery.counts()["pending"]
-        self.assertEqual(pending, {"detections": 1, "incidents": 1, "alerts": 1})
+        self.assertEqual(pending, {"images": 1, "detections": 1, "incidents": 1, "alerts": 1})
         self.assertFalse(self.service.delivery.backend_online)
         health = c.get("/api/v1/ia/health").get_json()
         self.assertEqual(health["backend"]["online"], False)
@@ -250,8 +251,9 @@ class TestOffline(ServiceTestBase):
         # Le réseau revient : on pointe le client vers le vrai backend et on synchronise.
         self.service.delivery.client = BackendClient(self.backend_url, timeout=1.0)
         res = c.post("/api/v1/ia/sync").get_json()
-        self.assertEqual(res["sent"], 3)
-        self.assertEqual((len(self.db["detections"]), len(self.db["incidents"]), len(self.db["alerts"])), (1, 1, 1))
+        self.assertEqual(res["sent"], 4)
+        self.assertEqual((len(self.db["images"]), len(self.db["detections"]), len(self.db["incidents"]),
+                          len(self.db["alerts"])), (1, 1, 1, 1))
 
         # Un renvoi des mêmes objets (ex. coupure pendant l'accusé de réception) ne crée pas de doublon.
         for kind in ("detections", "incidents", "alerts"):
@@ -318,6 +320,114 @@ class TestRealModelOverHttp(ServiceTestBase):
         self.assertTrue(resp["local_alert"]["sound"])
         self.assertEqual(len(self.db["images"]), 1)
         self.assertEqual(len(self.db["incidents"]), 1)
+
+
+
+class TestImageUpload(ServiceTestBase):
+    """Contrat §6.3 / §7 / §12 : l'image passe par POST /images, les JSON ne portent que la référence."""
+
+    def test_image_uploaded_before_json_and_referenced(self):
+        c = self.make_service()
+        body = self.analyze(c).get_json()                       # image reçue directement, sans storage_uri
+        image_id = body["image_id"]
+        self.assertIn(image_id, self.db["images"])              # INT-01 : image reçue au backend
+        img = self.db["images"][image_id]
+        det = self.db["detections"][body["detection_id"]]
+        inc = next(iter(self.db["incidents"].values()))
+        self.assertEqual(det["image"]["storage_uri"], img["storage_uri"])
+        self.assertEqual(inc["evidence"], {"image_id": image_id, "storage_uri": img["storage_uri"]})
+        self.assertNotIn("image_base64", json.dumps(det))      # jamais d'image dans le JSON
+        self.assertTrue((self.tmp / "ia_storage" / img["storage_uri"]).is_file())   # copie locale (§7.1)
+        r = self.backend_app.test_client().get(f"/api/v1/images/{image_id}")         # INT-02
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data[:3], b"\xff\xd8\xff")
+
+    def test_backend_storage_uri_replaces_local_one(self):
+        """Si le backend range l'image ailleurs, sa référence est reprise dans la détection et l'incident."""
+        c = self.make_service(backend_url="http://127.0.0.1:9/api/v1")
+        body = self.analyze(c).get_json()
+        det_file = self.tmp / "outbox" / "pending" / "detections" / f"{body['detection_id']}.json"
+        det = json.loads(det_file.read_text(encoding="utf-8"))
+        det["image"]["storage_uri"] = "images/ancien/chemin.jpg"
+        det_file.write_text(json.dumps(det), encoding="utf-8")
+        self.service.delivery.client = BackendClient(self.backend_url, timeout=1.0)
+        self.service.delivery.flush()
+        img = self.db["images"][body["image_id"]]
+        self.assertEqual(self.db["detections"][body["detection_id"]]["image"]["storage_uri"], img["storage_uri"])
+
+    def test_no_upload_without_incident(self):
+        c = self.make_service(detector=FakeDetector([]))
+        body = self.analyze(c).get_json()
+        self.assertEqual(len(self.db["images"]), 0)
+        self.assertIsNone(self.db["detections"][body["detection_id"]]["image"]["storage_uri"])
+        self.assertEqual(list((self.tmp / "ia_storage").rglob("*.jpg")), [])
+
+    def test_upload_all_mode(self):
+        c = self.make_service(detector=FakeDetector([]),
+                              images={"storage_dir": str(self.tmp / "ia_storage"), "upload_to_backend": "all"})
+        body = self.analyze(c).get_json()
+        self.assertIn(body["image_id"], self.db["images"])
+        self.assertIsNotNone(self.db["detections"][body["detection_id"]]["image"]["storage_uri"])
+
+    def test_iot_already_uploaded_image_not_sent_again(self):
+        """Flux nominal §12 : l'IoT a déjà déposé l'image, l'IA reçoit seulement storage_uri."""
+        c = self.make_service()
+        (self.tmp / "storage" / "images").mkdir(parents=True, exist_ok=True)
+        (self.tmp / "storage" / "images" / "x.jpg").write_bytes(jpeg_bytes())
+        r = c.post("/api/v1/ia/analyze", json={"image_id": str(uuid.uuid4()), "device_id": "safesite-device-001",
+                                               "captured_at": utc_now_iso(), "storage_uri": "images/x.jpg"})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(len(self.db["images"]), 0)
+        inc = next(iter(self.db["incidents"].values()))
+        self.assertEqual(inc["evidence"]["storage_uri"], "images/x.jpg")
+
+    def test_missing_image_file_is_reported(self):
+        """INT-13 : image locale manquante → rejet enregistré, la détection n'annonce pas d'image."""
+        c = self.make_service(backend_url="http://127.0.0.1:9/api/v1")
+        body = self.analyze(c).get_json()
+        for f in (self.tmp / "ia_storage").rglob("*.jpg"):
+            f.unlink()
+        self.service.delivery.client = BackendClient(self.backend_url, timeout=1.0)
+        self.service.delivery.flush()
+        counts = self.service.delivery.counts()
+        self.assertEqual(counts["rejected"]["images"], 1)
+        self.assertIsNone(self.db["detections"][body["detection_id"]]["image"]["storage_uri"])
+        self.assertIsNone(next(iter(self.db["incidents"].values()))["evidence"]["storage_uri"])
+
+
+class TestEnvConfiguration(unittest.TestCase):
+    """Vérifie le chargement du fichier .env et les surcharges SAFESITE_*."""
+
+    def test_dotenv_and_env_overrides(self):
+        from pole_ia.service.server import apply_env_overrides, load_dotenv_file
+
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            env_file = tmp / ".env"
+            env_file.write_text(
+                "# Commentaire\n"
+                "SAFESITE_BACKEND_URL=http://192.168.1.50:5050/api/v1\n"
+                "SAFESITE_IA_PORT='5099'\n"
+                "SAFESITE_CORS_ORIGINS=http://localhost:3000, http://192.168.1.10:3000\n"
+                "SAFESITE_IOT_FALLBACK_ENABLED=true\n"
+                "SAFESITE_CAMERA_SOURCE=0\n",
+                encoding="utf-8",
+            )
+            fake_env = {"SAFESITE_IA_PORT": "5005"}  # déjà défini → prioritaire sur .env
+            loaded = load_dotenv_file([env_file], env=fake_env)
+            self.assertEqual(loaded, [env_file])
+            self.assertEqual(fake_env["SAFESITE_IA_PORT"], "5005")
+            self.assertEqual(fake_env["SAFESITE_BACKEND_URL"], "http://192.168.1.50:5050/api/v1")
+
+            cfg = {"host": "0.0.0.0", "port": 5001, "backend": {"base_url": "http://127.0.0.1:5000/api/v1"}}
+            apply_env_overrides(cfg, env=fake_env)
+            self.assertEqual(cfg["port"], 5005)
+            self.assertEqual(cfg["backend"]["base_url"], "http://192.168.1.50:5050/api/v1")
+            self.assertEqual(cfg["cors_allowed_origins"], ["http://localhost:3000", "http://192.168.1.10:3000"])
+            self.assertTrue(cfg["iot_fallback"]["enabled"])
+            self.assertEqual(cfg["camera"]["source"], 0)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

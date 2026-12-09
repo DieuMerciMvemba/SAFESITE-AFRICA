@@ -225,7 +225,7 @@ class DetectedObject:
 class SceneAnalysis:
     """Analyse complémentaire (CLIP). Désactivée tant que CLIP n'est pas intégré."""
     enabled: bool = False
-    model: Optional[str] = None
+    model: Optional[str] = "none"
     labels: List[Dict[str, Any]] = field(default_factory=list)
 
     def validate(self) -> None:
@@ -235,7 +235,7 @@ class SceneAnalysis:
             _check_confidence(lab.get("confidence"), "scene_analysis.labels[].confidence")
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"enabled": self.enabled, "model": self.model, "labels": list(self.labels)}
+        return {"enabled": self.enabled, "model": self.model or "none", "labels": list(self.labels)}
 
 
 @dataclass

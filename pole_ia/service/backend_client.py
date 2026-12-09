@@ -9,6 +9,8 @@ import json
 import os
 import urllib.error
 import urllib.request
+import uuid
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -27,22 +29,38 @@ class SendResult:
 
 
 class BackendClient:
-    def __init__(self, base_url: str, timeout: float = 2.0, token: Optional[str] = None):
+    def __init__(self, base_url: str, timeout: float = 2.0, token: Optional[str] = None,
+                 device_id: Optional[str] = None, device_secret: Optional[str] = None):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.token = token
+        self.device_id = device_id
+        self.device_secret = device_secret
 
     @classmethod
     def from_config(cls, cfg: dict) -> "BackendClient":
         token = os.environ.get(cfg.get("api_token_env", ""), None) if cfg.get("api_token_env") else None
-        return cls(cfg["base_url"], float(cfg.get("timeout_seconds", 2.0)), token)
+        device_id = os.environ.get(cfg.get("device_id_env", "SAFESITE_DEVICE_ID")) or cfg.get("device_id")
+        device_secret = os.environ.get(cfg.get("device_secret_env", "SAFESITE_DEVICE_SECRET"))
+        return cls(
+            cfg["base_url"],
+            float(cfg.get("timeout_seconds", 2.0)),
+            token=token or None,
+            device_id=device_id or None,
+            device_secret=device_secret or None,
+        )
 
-    def _request(self, method: str, path: str, payload: Optional[dict] = None) -> SendResult:
-        data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    def _request(self, method: str, path: str, payload: Optional[dict] = None,
+                 raw: Optional[bytes] = None, content_type: Optional[str] = None) -> SendResult:
+        data = raw if raw is not None else (
+            None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
         req = urllib.request.Request(f"{self.base_url}{path}", data=data, method=method)
         req.add_header("Accept", "application/json")
         if data is not None:
-            req.add_header("Content-Type", "application/json; charset=utf-8")
+            req.add_header("Content-Type", content_type or "application/json; charset=utf-8")
+        if self.device_id and self.device_secret:
+            req.add_header("X-Device-Id", self.device_id)
+            req.add_header("X-Device-Secret", self.device_secret)
         if self.token:
             req.add_header("Authorization", f"Bearer {self.token}")
         try:
@@ -52,14 +70,26 @@ class BackendClient:
             body = _json(err.read())
             if err.code == 409:          # déjà enregistré : l'envoi est idempotent
                 return SendResult(SENT, 409, body)
-            # 404 / 405 : la route n'existe pas sur ce serveur (API commune pas encore déployée,
-            # ou autre service sur le port). Ce n'est pas une erreur de format : on garde l'objet
-            # en attente au lieu de l'isoler définitivement.
+            # 404/405 : la route n'existe pas (backend absent, pas encore déployé ou autre serveur
+            # sur le même port) → on garde l'objet en attente au lieu de le perdre.
             if err.code in (404, 405, 408, 429) or err.code >= 500:
                 return SendResult(OFFLINE, err.code, body, f"HTTP {err.code}")
             return SendResult(REJECTED, err.code, body, f"HTTP {err.code}")
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as err:
             return SendResult(OFFLINE, None, None, str(getattr(err, "reason", err)))
+
+    def post_image(self, path: str, fields: dict, file_path, filename: str, mime: str) -> SendResult:
+        """Envoi multipart/form-data (contrat §6.3 : image_id, device_id, captured_at, image)."""
+        boundary = "----safesite" + uuid.uuid4().hex
+        parts = []
+        for k, v in fields.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{filename}"\r\n'
+                     f'Content-Type: {mime}\r\n\r\n'.encode())
+        parts.append(Path(file_path).read_bytes())
+        parts.append(f"\r\n--{boundary}--\r\n".encode())
+        return self._request("POST", path, raw=b"".join(parts),
+                             content_type=f"multipart/form-data; boundary={boundary}")
 
     def post(self, path: str, payload: dict) -> SendResult:
         return self._request("POST", path, payload)
