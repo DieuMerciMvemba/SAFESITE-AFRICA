@@ -99,3 +99,15 @@ curl -X POST http://localhost:5001/api/v1/ia/sop/sessions/<session_id>/actions \
 Actions : `confirm_precondition`, `report_step`, et pour le superviseur `approve`,
 `reject`, `waive`, `abort`.
 
+## Liaison avec le Dashboard (`service/device_agent.py`)
+
+Démarre avec le service dès que `SAFESITE_DEVICE_ID` et `SAFESITE_DEVICE_SECRET` sont
+configurés : présence du Pi, commandes (test d'alerte, décision superviseur SOP) et
+images de la caméra quand le Dashboard l'active.
+
+Configuration obligatoire avec le backend réel :
+
+- enregistrer le Pi dans le backend et reprendre son identifiant et son secret ;
+- `SAFESITE_SITE_ID` = UUID du chantier de ce Pi, sinon les incidents sont refusés ;
+- `SAFESITE_BACKEND_URL` = `http://<adresse du backend>:3001/api/v1`.
+

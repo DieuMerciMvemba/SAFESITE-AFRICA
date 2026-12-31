@@ -14,9 +14,10 @@ aucun fichier existant n'est remplacé.
 |---|---|---|
 | `POST /api/v1/sop/events` | `X-Device-Id` + `X-Device-Secret` | réception depuis le Pi, idempotente sur `event_id` |
 | `GET /api/v1/sop/events?session_id=&device_id=&event_type=&limit=` | ADMIN, SUPERVISOR (ses chantiers) | journal |
+| `POST /api/v1/sop/sessions/<id>/actions` `{action, step_id, reason?}` | ADMIN, SUPERVISOR | `approve`, `reject`, `waive`, `abort` : transmis au Pi |
+| `GET /api/v1/sop/commands/<id>` | ADMIN, SUPERVISOR | la décision a-t-elle été appliquée (`SUCCEEDED` / `FAILED` + motif) |
 
-Testé avec le Backend reçu (PostgreSQL 16) : compilation, migration, 25 événements
-d'une session réelle acceptés, doublon reconnu, 401 sans jeton, 403 pour un opérateur.
+Testé avec le Backend reçu (PostgreSQL 16) : événements acceptés, doublon reconnu,
+401 sans jeton, 403 pour un opérateur, point d'arrêt levé depuis l'API et appliqué par le Pi.
 
-Pas encore fait : diffusion temps réel (Socket.IO) et validation d'un point d'arrêt
-depuis le Dashboard vers le Pi.
+Pas encore fait : diffusion temps réel (Socket.IO) et écran dans le Dashboard.

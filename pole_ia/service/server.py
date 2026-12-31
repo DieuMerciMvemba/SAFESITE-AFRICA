@@ -58,6 +58,7 @@ from pole_ia.core.contracts import utc_now_iso
 from pole_ia.pipeline import SafeSitePipeline
 from pole_ia.service.backend_client import BackendClient
 from pole_ia.service.camera import CameraStream
+from pole_ia.service.device_agent import DeviceAgent
 from pole_ia.service.delivery import DeliveryManager
 from pole_ia.service.local_alarm import IotFallback, LocalBuzzer
 from pole_ia.service.sop_api import create_sop_blueprint
@@ -222,6 +223,8 @@ class IAService:
             pole_path(sop_cfg.get("state_dir") or self.delivery.root / "sop_sessions"),
             on_events=self.delivery.submit_sop, config=sop_cfg.get("engine"),
             profiles_dir=pole_path(sop_cfg.get("profiles_dir", "sop/profiles")))
+        self.triggered_channels: Dict[str, set] = {}   # alerte → canaux déjà déclenchés sur place
+        self.agent = DeviceAgent(self)
         self._lock = threading.Lock()
         self.started_at = time.time()
         self.processed = 0
@@ -327,8 +330,11 @@ class IAService:
                 status = self.iot.send(al)
                 if status:
                     fallback[al["alert_id"]] = {"iot_direct": status}
+                    if status == "sent":
+                        self.triggered_channels.setdefault(al["alert_id"], set()).add("local_vibration")
         for al in res["alerts"]:
             if self.buzzer.trigger(al):
+                self.triggered_channels.setdefault(al["alert_id"], set()).add("local_sound")
                 fallback.setdefault(al["alert_id"], {})["local_buzzer"] = "sent"
         res["fallback"] = fallback
         res["sop_events"] = sop_events
@@ -627,6 +633,7 @@ def main(argv=None) -> int:
     service = IAService(cfg)
     service.pipeline.detector.warmup()
     app = create_app(service)
+    service.agent.start()
     cam_cfg = cfg.get("camera", {})
     if args.camera is not None or cam_cfg.get("enabled_at_start"):
         try:

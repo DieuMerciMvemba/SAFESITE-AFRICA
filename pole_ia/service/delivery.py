@@ -52,6 +52,8 @@ class DeliveryManager:
         self._thread: Optional[threading.Thread] = None
         self.last_error: Optional[str] = None
         self.backend_online: Optional[bool] = None
+        #: canaux physiques annoncés au backend par le battement de cœur
+        self.declared_channels: List[str] = []
         for state in ("pending", "synced", "rejected"):
             for kind in KINDS:
                 (self.root / state / kind).mkdir(parents=True, exist_ok=True)
@@ -129,6 +131,10 @@ class DeliveryManager:
                         res = self._send_image(payload)
                     else:
                         res = self.client.post(ENDPOINTS[kind], payload)
+                        if kind == "alerts" and res.outcome == REJECTED and res.status == 400:
+                            res = self._retry_alert(payload, res)
+                        if kind == "incidents" and res.outcome == REJECTED and res.status == 400:
+                            res = self._retry_incident(payload, res)
                     if res.outcome == SENT:
                         self.backend_online = True
                         if kind == "images":
@@ -155,6 +161,9 @@ class DeliveryManager:
                         path.unlink(missing_ok=True)
                         result["rejected"] += 1
                         log.error("Objet %s %s refusé par le backend : %s", kind, path.stem, res.body)
+                        if "INVALID_EVIDENCE_REFERENCE" in str(res.body):
+                            log.error("Vérifier SAFESITE_SITE_ID : il doit valoir l'identifiant (UUID) "
+                                      "du chantier auquel ce Pi est rattaché dans le backend.")
                     elif kind == "sop_events" and res.status in (404, 405):
                         # Backend sans le module SOP : on garde les événements, il n'est pas hors ligne.
                         result["pending"] = sum(len(self.pending(k)) for k in KINDS)
@@ -165,6 +174,27 @@ class DeliveryManager:
                         result["pending"] = sum(len(self.pending(k)) for k in KINDS)
                         return result          # backend indisponible : on réessaiera plus tard
         return result
+
+    def _retry_incident(self, payload: dict, refused):
+        """Le backend reçu refuse ``evidence.storage_uri: null`` (permis par le contrat) :
+        l'incident est renvoyé sans ce champ."""
+        evidence = payload.get("evidence") or {}
+        if evidence.get("storage_uri", "") is not None:
+            return refused
+        trimmed = {k: v for k, v in evidence.items() if k != "storage_uri"}
+        return self.client.post(ENDPOINTS["incidents"], {**payload, "evidence": trimmed})
+
+    def _retry_alert(self, payload: dict, refused):
+        """Le backend refuse les canaux qu'il ne sait pas servir (ex. supervisor_notification, ou
+        un canal physique que ce Pi n'a pas annoncé). L'alerte est renvoyée avec les autres."""
+        channels = payload.get("channels", [])
+        accepted = [c for c in channels if c in self.declared_channels] + ["dashboard"]
+        if sorted(accepted) == sorted(channels):
+            return refused
+        res = self.client.post(ENDPOINTS["alerts"], {**payload, "channels": accepted})
+        if res.outcome == SENT:
+            payload["_sent_channels"] = accepted
+        return res
 
     def _send_image(self, item: dict):
         from pole_ia.service.backend_client import SendResult
