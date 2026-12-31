@@ -24,3 +24,7 @@ pole_ia/tests/captures/
 Thumbs.db
 .vscode/
 .idea/
+
+# Règles SOP générées et sources : documents internes, hors dépôt public
+pole_ia/sop/rules/
+pole_ia/sop/sources/
