@@ -1,0 +1,26 @@
+model SopEvent {
+  event_id     String   @id
+  event_type   String
+  session_id   String
+  procedure_id String
+  step_id      String?
+  device_id    String
+  site_id      String?
+  zone_id      String?
+  occurred_at  DateTime
+  received_at  DateTime @default(now())
+  source       String
+  actor_id     String?
+  actor_role   String?
+  risk_score   Int
+  risk_level   String
+  risk_rule_id String
+  message      String
+  image_id     String?
+  detection_id String?
+  details      Json?
+
+  @@index([session_id, occurred_at])
+  @@index([site_id, occurred_at])
+  @@map("sop_events")
+}

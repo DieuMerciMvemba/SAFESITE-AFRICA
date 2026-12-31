@@ -32,9 +32,11 @@ from pole_ia.service.backend_client import OFFLINE, REJECTED, SENT, BackendClien
 log = logging.getLogger("safesite.delivery")
 
 #: ordre d'envoi : image → détection (réf. image) → incident (réf. détection) → alerte (réf. incident)
-KINDS = ("images", "detections", "incidents", "alerts")
-ENDPOINTS = {"images": "/images", "detections": "/detections", "incidents": "/incidents", "alerts": "/alerts"}
-ID_FIELDS = {"images": "image_id", "detections": "detection_id", "incidents": "incident_id", "alerts": "alert_id"}
+KINDS = ("images", "detections", "incidents", "alerts", "sop_events")
+ENDPOINTS = {"images": "/images", "detections": "/detections", "incidents": "/incidents", "alerts": "/alerts",
+             "sop_events": "/sop/events"}
+ID_FIELDS = {"images": "image_id", "detections": "detection_id", "incidents": "incident_id", "alerts": "alert_id",
+             "sop_events": "event_id"}
 
 
 class DeliveryManager:
@@ -99,8 +101,20 @@ class DeliveryManager:
         else:
             self.flush()
 
+    def submit_sop(self, events: List[dict]) -> None:
+        """Événements du moteur de séquence (POST /sop/events)."""
+        for event in events:
+            self.store("sop_events", event)
+        if self.client is None:
+            return
+        if self.async_mode:
+            self._ensure_thread()
+            self._queue.put("flush")
+        else:
+            self.flush()
+
     def flush(self) -> Dict[str, int]:
-        """Envoie tout ce qui est en attente, dans l'ordre détections → incidents → alertes."""
+        """Envoie tout ce qui est en attente, dans l'ordre détections → incidents → alertes → événements SOP."""
         result = {"sent": 0, "rejected": 0, "pending": 0}
         if self.client is None:
             return result
@@ -141,6 +155,10 @@ class DeliveryManager:
                         path.unlink(missing_ok=True)
                         result["rejected"] += 1
                         log.error("Objet %s %s refusé par le backend : %s", kind, path.stem, res.body)
+                    elif kind == "sop_events" and res.status in (404, 405):
+                        # Backend sans le module SOP : on garde les événements, il n'est pas hors ligne.
+                        result["pending"] = sum(len(self.pending(k)) for k in KINDS)
+                        return result
                     else:
                         self.backend_online = False
                         self.last_error = res.error

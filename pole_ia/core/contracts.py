@@ -434,6 +434,81 @@ class AlertRequest:
 
 
 # ---------------------------------------------------------------------------
+# Événements de séquence SOP (extension du pôle IA, hors SAFESITE-INT-001 v1.0)
+# ---------------------------------------------------------------------------
+
+SOP_EVENT_TYPES = (
+    "session_started", "precondition_confirmed", "preconditions_met",
+    "step_completed", "approval_requested", "step_approved", "step_rejected", "step_waived",
+    "step_out_of_order", "hold_point_violation", "ppe_violation", "ppe_restored",
+    "session_completed", "session_aborted",
+)
+SOP_SOURCES = ("camera", "human", "system")
+SOP_ROLES = ("operator", "supervisor")
+
+
+@dataclass
+class SopEvent:
+    """Ce qui se passe pendant l'exécution d'une procédure. Mêmes conventions que les
+    sections 3 à 5 du contrat : UUID, ISO 8601 UTC, objets risk et location."""
+    event_type: str
+    session_id: str
+    procedure_id: str
+    device_id: str
+    message: str
+    risk: Risk
+    location: Location
+    step_id: Optional[str] = None
+    source: str = "system"
+    actor_id: Optional[str] = None
+    actor_role: Optional[str] = None
+    detection_id: Optional[str] = None
+    image_id: Optional[str] = None
+    storage_uri: Optional[str] = None
+    details: Dict[str, Any] = field(default_factory=dict)
+    event_id: str = field(default_factory=new_uuid)
+    timestamp: str = field(default_factory=utc_now_iso)
+    schema_version: str = SCHEMA_VERSION
+
+    def validate(self) -> None:
+        _require(self.schema_version == SCHEMA_VERSION, f"schema_version doit valoir {SCHEMA_VERSION}")
+        _check_uuid(self.event_id, "event_id")
+        _check_uuid(self.session_id, "session_id")
+        _check_iso(self.timestamp, "timestamp")
+        _require(self.event_type in SOP_EVENT_TYPES, f"event_type inconnu : {self.event_type!r}")
+        _require(isinstance(self.procedure_id, str) and self.procedure_id, "procedure_id obligatoire")
+        _require(isinstance(self.device_id, str) and self.device_id, "device_id obligatoire")
+        _require(isinstance(self.message, str) and self.message, "message obligatoire")
+        _require(self.source in SOP_SOURCES, f"source invalide : {self.source!r}")
+        _require(self.actor_role is None or self.actor_role in SOP_ROLES,
+                 f"actor.role invalide : {self.actor_role!r}")
+        _require(bool(self.location.site_id), "location.site_id obligatoire")
+
+    def to_dict(self) -> Dict[str, Any]:
+        risk = self.risk.to_dict()
+        self.validate()
+        actor = None if self.actor_id is None else {"id": self.actor_id, "role": self.actor_role}
+        return {
+            "schema_version": self.schema_version,
+            "event_id": self.event_id,
+            "event_type": self.event_type,
+            "session_id": self.session_id,
+            "procedure_id": self.procedure_id,
+            "step_id": self.step_id,
+            "device_id": self.device_id,
+            "timestamp": self.timestamp,
+            "source": self.source,
+            "actor": actor,
+            "risk": risk,
+            "location": self.location.to_dict(),
+            "evidence": {"detection_id": self.detection_id, "image_id": self.image_id,
+                         "storage_uri": self.storage_uri},
+            "message": self.message,
+            "details": dict(self.details),
+        }
+
+
+# ---------------------------------------------------------------------------
 # Validation de JSON reçus (utile pour les tests de conformité INT-03 / INT-04)
 # ---------------------------------------------------------------------------
 

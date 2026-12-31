@@ -114,7 +114,8 @@ class TestEndToEnd(ServiceTestBase):
         inc = next(iter(self.db["incidents"].values()))
         self.assertEqual(inc["detection_id"], body["detection_id"])
         self.assertEqual(inc["evidence"]["image_id"], body["image_id"])
-        self.assertEqual(self.service.delivery.counts()["pending"], {"images": 0, "detections": 0, "incidents": 0, "alerts": 0})
+        self.assertEqual(self.service.delivery.counts()["pending"], {"images": 0, "detections": 0, "incidents": 0, "alerts": 0,
+                                                                   "sop_events": 0})
         synced = list((self.tmp / "outbox" / "synced" / "incidents").glob("*.json"))
         self.assertEqual(json.loads(synced[0].read_text())["synchronization"]["state"], "synced")
 
@@ -242,7 +243,8 @@ class TestOffline(ServiceTestBase):
         self.assertEqual(r.status_code, 200)
         self.assertTrue(body["local_alert"]["required"])         # l'alerte locale ne dépend pas du réseau
         pending = self.service.delivery.counts()["pending"]
-        self.assertEqual(pending, {"images": 1, "detections": 1, "incidents": 1, "alerts": 1})
+        self.assertEqual(pending, {"images": 1, "detections": 1, "incidents": 1, "alerts": 1,
+                                   "sop_events": 0})
         self.assertFalse(self.service.delivery.backend_online)
         health = c.get("/api/v1/ia/health").get_json()
         self.assertEqual(health["backend"]["online"], False)
