@@ -1,0 +1,96 @@
+{
+ "id": "DEMO-EXCAVATION",
+ "titre": "Excavation (exemple de démonstration)",
+ "statut_validation": "a_valider",
+ "preconditions": {
+  "epi_base": [
+   "casque",
+   "gilet_haute_visibilite",
+   "chaussures_securite"
+  ],
+  "toolbox_meeting": true,
+  "consignes_prealables": [
+   "Exemple inventé : à remplacer par la procédure validée par le HSE."
+  ]
+ },
+ "etapes": [
+  {
+   "id": "DEMO-EXC-E01",
+   "ordre": 1,
+   "texte": "Baliser la zone de fouille avec des barrières et des panneaux.",
+   "epi_requis": [
+    "casque",
+    "gilet_haute_visibilite",
+    "chaussures_securite"
+   ],
+   "point_arret": false,
+   "arret": "apres",
+   "detection": "checklist"
+  },
+  {
+   "id": "DEMO-EXC-E02",
+   "ordre": 2,
+   "texte": "Vérifier l'absence de câbles et de conduites enterrés avant de creuser.",
+   "epi_requis": [
+    "casque",
+    "gilet_haute_visibilite",
+    "chaussures_securite"
+   ],
+   "point_arret": true,
+   "arret": "apres",
+   "detection": "checklist"
+  },
+  {
+   "id": "DEMO-EXC-E03",
+   "ordre": 3,
+   "texte": "Implanter la fouille selon le plan approuvé.",
+   "epi_requis": [
+    "casque",
+    "gilet_haute_visibilite",
+    "chaussures_securite"
+   ],
+   "point_arret": false,
+   "arret": "apres",
+   "detection": "checklist"
+  },
+  {
+   "id": "DEMO-EXC-E04",
+   "ordre": 4,
+   "texte": "Creuser à la profondeur prévue, déblais à distance du bord.",
+   "epi_requis": [
+    "casque",
+    "gilet_haute_visibilite",
+    "chaussures_securite"
+   ],
+   "point_arret": false,
+   "arret": "apres",
+   "detection": "checklist"
+  },
+  {
+   "id": "DEMO-EXC-E05",
+   "ordre": 5,
+   "texte": "Installer l'accès à la fouille et la protection des bords.",
+   "epi_requis": [
+    "casque",
+    "gilet_haute_visibilite",
+    "chaussures_securite"
+   ],
+   "point_arret": false,
+   "arret": "apres",
+   "detection": "checklist"
+  },
+  {
+   "id": "DEMO-EXC-E06",
+   "ordre": 6,
+   "texte": "Contrôler les dimensions et le fond de fouille avant la suite.",
+   "epi_requis": [
+    "casque",
+    "gilet_haute_visibilite",
+    "chaussures_securite"
+   ],
+   "point_arret": true,
+   "arret": "apres",
+   "detection": "checklist"
+  }
+ ]
+}

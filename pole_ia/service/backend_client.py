@@ -80,13 +80,17 @@ class BackendClient:
 
     def post_image(self, path: str, fields: dict, file_path, filename: str, mime: str) -> SendResult:
         """Envoi multipart/form-data (contrat §6.3 : image_id, device_id, captured_at, image)."""
+        return self.post_file(path, "image", Path(file_path).read_bytes(), filename, mime, fields)
+
+    def post_file(self, path: str, field: str, data: bytes, filename: str, mime: str,
+                  fields: Optional[dict] = None) -> SendResult:
         boundary = "----safesite" + uuid.uuid4().hex
         parts = []
-        for k, v in fields.items():
+        for k, v in (fields or {}).items():
             parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{filename}"\r\n'
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
                      f'Content-Type: {mime}\r\n\r\n'.encode())
-        parts.append(Path(file_path).read_bytes())
+        parts.append(data)
         parts.append(f"\r\n--{boundary}--\r\n".encode())
         return self._request("POST", path, raw=b"".join(parts),
                              content_type=f"multipart/form-data; boundary={boundary}")

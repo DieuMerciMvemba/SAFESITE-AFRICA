@@ -21,6 +21,9 @@ Flux caméra (activable / désactivable, suivi image par image) :
   GET  /camera/stream           flux MJPEG (balise <img src=...>)
   GET  /camera/viewer           page de suivi (navigateur)
 
+Suivi de procédure (moteur de séquence SOP) : /sop/… (voir service/sop_api.py).
+Application terrain : écran /terrain/ et /terrain/superviseur, API /field/… (service/field_api.py).
+
 La réponse de /analyze contient directement la décision d'alerte : le dispositif
 IoT peut vibrer même si le backend est hors service (contrat §8.5 et §9.1).
 Les détections, incidents et alertes sont ensuite conservés localement et
@@ -56,8 +59,12 @@ from pole_ia.core.contracts import utc_now_iso
 from pole_ia.pipeline import SafeSitePipeline
 from pole_ia.service.backend_client import BackendClient
 from pole_ia.service.camera import CameraStream
+from pole_ia.service.device_agent import DeviceAgent
 from pole_ia.service.delivery import DeliveryManager
 from pole_ia.service.local_alarm import IotFallback, LocalBuzzer
+from pole_ia.service.field_api import create_field_blueprint
+from pole_ia.service.sop_api import create_sop_blueprint
+from pole_ia.sop.manager import SopManager
 from pole_ia.tools import system_monitor as sm
 
 POLE_IA = Path(__file__).resolve().parents[1]
@@ -207,6 +214,19 @@ class IAService:
         if self.upload_images not in ("incidents", "all", "none"):
             raise ValueError("images.upload_to_backend doit valoir incidents, all ou none")
         self.camera = CameraStream(self, cam_cfg, self.image_dir)
+        sop_cfg = config.get("sop", {})
+
+        def pole_path(value):
+            path = Path(value)
+            return path if path.is_absolute() else POLE_IA / path
+
+        self.sop = SopManager(
+            pole_path(os.environ.get("SAFESITE_SOP_RULES_DIR") or sop_cfg.get("rules_dir", "sop/rules")),
+            pole_path(sop_cfg.get("state_dir") or self.delivery.root / "sop_sessions"),
+            on_events=self.delivery.submit_sop, config=sop_cfg.get("engine"),
+            profiles_dir=pole_path(sop_cfg.get("profiles_dir", "sop/profiles")))
+        self.triggered_channels: Dict[str, set] = {}   # alerte → canaux déjà déclenchés sur place
+        self.agent = DeviceAgent(self)
         self._lock = threading.Lock()
         self.started_at = time.time()
         self.processed = 0
@@ -283,7 +303,9 @@ class IAService:
             res = self.pipeline.process(data, image_id=image_id, captured_at=captured_at,
                                         storage_uri=storage_uri, zone_id=zone_id, device_id=device_id)
             self.processed += 1
-        kept = keep_evidence is None or bool(keep_evidence(res))
+        sop_events = self._observe_sop(res, device_id, image_id, storage_uri)
+        violation = any(e["event_type"] == "ppe_violation" for e in sop_events)
+        kept = keep_evidence is None or violation or bool(keep_evidence(res))
         if not kept:
             if evidence_path is not None:
                 try:
@@ -310,11 +332,28 @@ class IAService:
                 status = self.iot.send(al)
                 if status:
                     fallback[al["alert_id"]] = {"iot_direct": status}
+                    if status == "sent":
+                        self.triggered_channels.setdefault(al["alert_id"], set()).add("local_vibration")
         for al in res["alerts"]:
             if self.buzzer.trigger(al):
+                self.triggered_channels.setdefault(al["alert_id"], set()).add("local_sound")
                 fallback.setdefault(al["alert_id"], {})["local_buzzer"] = "sent"
         res["fallback"] = fallback
+        res["sop_events"] = sop_events
         return res
+
+    def _observe_sop(self, res, device_id, image_id, storage_uri) -> List[dict]:
+        """Met à jour la session SOP ouverte sur cet appareil. Une panne ici ne bloque pas l'analyse."""
+        scene = res.get("_scene")
+        if scene is None:
+            return []
+        try:
+            return self.sop.observe(device_id, scene.persons, time.time(), {
+                "detection_id": res["detection"]["detection_id"], "image_id": image_id,
+                "storage_uri": storage_uri})
+        except Exception:
+            log.exception("Moteur SOP : observation ignorée")
+            return []
 
 
 def local_alert_summary(alerts: List[dict]) -> Dict[str, Any]:
@@ -419,6 +458,7 @@ def create_blueprint(service: IAService) -> Blueprint:
             "local_alert": local_alert_summary(res["alerts"]),
             "fallback": res["fallback"],
             "warnings": warnings,
+            "sop_events": res["sop_events"],
             "delivery": "queued" if service.delivery.client else "local_only",
             "detection": det,
         })
@@ -542,6 +582,8 @@ def create_app(service: Optional[IAService] = None, config_path: Path = DEFAULT_
     app.config["JSON_AS_ASCII"] = False
     app.json.ensure_ascii = False
     app.register_blueprint(create_blueprint(service))
+    app.register_blueprint(create_sop_blueprint(service))
+    app.register_blueprint(create_field_blueprint(service))
     app.extensions["safesite_ia"] = service
     origins = service.cfg.get("cors_allowed_origins", ["*"])
 
@@ -552,7 +594,7 @@ def create_app(service: Optional[IAService] = None, config_path: Path = DEFAULT_
         if origin and ("*" in origins or origin in origins):
             resp.headers["Access-Control-Allow-Origin"] = "*" if "*" in origins else origin
             resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-            resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Supervisor-Key"
             resp.headers["Vary"] = "Origin"
         return resp
 
@@ -594,6 +636,7 @@ def main(argv=None) -> int:
     service = IAService(cfg)
     service.pipeline.detector.warmup()
     app = create_app(service)
+    service.agent.start()
     cam_cfg = cfg.get("camera", {})
     if args.camera is not None or cam_cfg.get("enabled_at_start"):
         try:
