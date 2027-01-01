@@ -22,6 +22,7 @@ Flux caméra (activable / désactivable, suivi image par image) :
   GET  /camera/viewer           page de suivi (navigateur)
 
 Suivi de procédure (moteur de séquence SOP) : /sop/… (voir service/sop_api.py).
+Application terrain : écran /terrain/ et /terrain/superviseur, API /field/… (service/field_api.py).
 
 La réponse de /analyze contient directement la décision d'alerte : le dispositif
 IoT peut vibrer même si le backend est hors service (contrat §8.5 et §9.1).
@@ -61,6 +62,7 @@ from pole_ia.service.camera import CameraStream
 from pole_ia.service.device_agent import DeviceAgent
 from pole_ia.service.delivery import DeliveryManager
 from pole_ia.service.local_alarm import IotFallback, LocalBuzzer
+from pole_ia.service.field_api import create_field_blueprint
 from pole_ia.service.sop_api import create_sop_blueprint
 from pole_ia.sop.manager import SopManager
 from pole_ia.tools import system_monitor as sm
@@ -581,6 +583,7 @@ def create_app(service: Optional[IAService] = None, config_path: Path = DEFAULT_
     app.json.ensure_ascii = False
     app.register_blueprint(create_blueprint(service))
     app.register_blueprint(create_sop_blueprint(service))
+    app.register_blueprint(create_field_blueprint(service))
     app.extensions["safesite_ia"] = service
     origins = service.cfg.get("cors_allowed_origins", ["*"])
 

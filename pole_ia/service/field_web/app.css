@@ -1,0 +1,25 @@
+:root{--bg:#f4f5f7;--card:#fff;--text:#17202a;--muted:#5d6d7e;--line:#dfe3e8;--main:#0b5cad;--ok:#1e8449;--bad:#b03a2e;--warn:#b9770e}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header{background:var(--main);color:#fff;padding:14px 16px;font-weight:700}
+main{max-width:720px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+h2{font-size:18px;margin:0 0 8px}h3{font-size:16px;margin:0 0 6px}p{margin:4px 0}
+.muted{color:var(--muted);font-size:14px}
+label{display:block;margin:10px 0 4px;font-size:14px;color:var(--muted)}
+input[type=text],input[type=password],select,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+input[type=file]{width:100%;padding:8px 0}
+.check{display:flex;gap:10px;align-items:flex-start;margin:8px 0;color:var(--text);font-size:16px}
+.check input{width:22px;height:22px;flex:none;margin:0}
+button{font:inherit;font-weight:600;padding:12px 16px;border:0;border-radius:8px;background:var(--main);color:#fff;width:100%;margin-top:10px;cursor:pointer}
+button.ok{background:var(--ok)}button.bad{background:var(--bad)}button.light{background:#e8eef5;color:var(--text)}
+button:disabled{opacity:.5}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:700;background:#e8eef5}
+.badge.ok{background:#d4efdf;color:var(--ok)}.badge.bad{background:#f5d5d1;color:var(--bad)}.badge.warn{background:#fdebd0;color:var(--warn)}
+.alert{border-left:5px solid var(--bad);background:#fdf0ee;padding:10px;border-radius:8px;margin-bottom:12px}
+.wait{border-left-color:var(--warn);background:#fef5e7}
+img{max-width:100%;border-radius:8px;margin-top:8px}
+.item{border-top:1px solid var(--line);padding:10px 0}
+.item.click{cursor:pointer}
+@media print{header,button,.noprint{display:none}body{background:#fff}.card{break-inside:avoid;border:0;border-bottom:1px solid #999}img{max-height:220px}}
