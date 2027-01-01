@@ -111,3 +111,15 @@ Configuration obligatoire avec le backend réel :
 - `SAFESITE_SITE_ID` = UUID du chantier de ce Pi, sinon les incidents sont refusés ;
 - `SAFESITE_BACKEND_URL` = `http://<adresse du backend>:3001/api/v1`.
 
+
+## Référentiel de travail en Excel
+
+```bash
+python -m pole_ia.sop.referentiel export --rules pole_ia/sop/rules \
+    --checklists pole_ia/sop/sources --out pole_ia/sop/sources/referentiel.xlsx
+# le HSE corrige l'onglet Etapes et écrit « ok » dans validation_hse
+python -m pole_ia.sop.referentiel import --xlsx pole_ia/sop/sources/referentiel.xlsx --out pole_ia/sop/rules
+```
+
+L'export ajoute les formulaires « Project Execution Checklist » (étapes à cocher par un
+humain). L'import produit les règles lues par le moteur. Le fichier Excel reste hors du dépôt.
