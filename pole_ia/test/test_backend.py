@@ -40,7 +40,7 @@ def main() -> int:
     print(f"Backend   : {client.base_url}")
     print(f"Site ID   : {cfg.get('site_id', 'site-001')}")
     print(f"Device ID : {device_id}")
-    print(f"Auth      : {'X-Device-Secret' if client.device_secret else ('Bearer' if client.token else 'AUCUNE')}")
+    print(f"Auth      : {('Matricule ' + client.device_matricule) if client.device_matricule and client.device_secret else 'X-Device-Secret' if client.device_secret else ('Bearer' if client.token else 'AUCUNE')}")
     print("-" * 60)
 
     # 1. Health

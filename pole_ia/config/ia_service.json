@@ -21,7 +21,7 @@
   ],
   "backend": {
     "enabled": true,
-    "base_url": "http://10.100.138.152:3001/api/v1",
+    "base_url": "http://10.100.141.243:3001/api/v1",
     "timeout_seconds": 2.0,
     "api_token_env": "SAFESITE_API_TOKEN"
   },

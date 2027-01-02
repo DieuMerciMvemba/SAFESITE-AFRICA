@@ -1,0 +1,12 @@
+source,model,split,class,images,instances,precision,recall,AP50,AP50_95
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,all,113,686,0.847,0.720,0.771,0.470
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,Hardhat,41,76,0.952,0.788,0.873,0.584
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,Mask,19,21,0.946,0.810,0.857,0.582
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,NO-Hardhat,37,69,0.818,0.580,0.643,0.328
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,NO-Mask,44,74,0.746,0.622,0.661,0.325
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,NO-Safety Vest,56,106,0.823,0.679,0.742,0.431
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,Person,83,162,0.826,0.765,0.837,0.486
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,Safety Cone,13,44,0.861,0.864,0.878,0.483
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,Safety Vest,27,38,0.911,0.810,0.847,0.562
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,machinery,25,54,0.837,0.796,0.823,0.579
+train_safesite_yolo.ipynb cellule 9 best_model.val() Ultralytics 8.4.191 Tesla T4,safesite_baseline_v1/weights/best.pt (PyTorch FP32),Construction-Site-Safety v24 valid,vehicle,16,42,0.745,0.487,0.547,0.342

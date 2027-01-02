@@ -30,24 +30,29 @@ class SendResult:
 
 class BackendClient:
     def __init__(self, base_url: str, timeout: float = 2.0, token: Optional[str] = None,
-                 device_id: Optional[str] = None, device_secret: Optional[str] = None):
+                 device_id: Optional[str] = None, device_secret: Optional[str] = None,
+                 device_matricule: Optional[str] = None):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.token = token
         self.device_id = device_id
         self.device_secret = device_secret
+        # Matricule de la lunette (ex. SSA-LUN-000007) généré par le backend : prioritaire sur device_id
+        self.device_matricule = device_matricule
 
     @classmethod
     def from_config(cls, cfg: dict) -> "BackendClient":
         token = os.environ.get(cfg.get("api_token_env", ""), None) if cfg.get("api_token_env") else None
         device_id = os.environ.get(cfg.get("device_id_env", "SAFESITE_DEVICE_ID")) or cfg.get("device_id")
         device_secret = os.environ.get(cfg.get("device_secret_env", "SAFESITE_DEVICE_SECRET"))
+        matricule = os.environ.get(cfg.get("device_matricule_env", "SAFESITE_DEVICE_MATRICULE")) or cfg.get("device_matricule")
         return cls(
             cfg["base_url"],
             float(cfg.get("timeout_seconds", 2.0)),
             token=token or None,
             device_id=device_id or None,
             device_secret=device_secret or None,
+            device_matricule=matricule or None,
         )
 
     def _request(self, method: str, path: str, payload: Optional[dict] = None,
@@ -58,7 +63,10 @@ class BackendClient:
         req.add_header("Accept", "application/json")
         if data is not None:
             req.add_header("Content-Type", content_type or "application/json; charset=utf-8")
-        if self.device_id and self.device_secret:
+        if self.device_matricule and self.device_secret:
+            req.add_header("X-Device-Matricule", self.device_matricule)
+            req.add_header("X-Device-Secret", self.device_secret)
+        elif self.device_id and self.device_secret:
             req.add_header("X-Device-Id", self.device_id)
             req.add_header("X-Device-Secret", self.device_secret)
         if self.token:
