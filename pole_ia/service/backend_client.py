@@ -63,11 +63,12 @@ class BackendClient:
         req.add_header("Accept", "application/json")
         if data is not None:
             req.add_header("Content-Type", content_type or "application/json; charset=utf-8")
-        if self.device_matricule and self.device_secret:
-            req.add_header("X-Device-Matricule", self.device_matricule)
-            req.add_header("X-Device-Secret", self.device_secret)
-        elif self.device_id and self.device_secret:
-            req.add_header("X-Device-Id", self.device_id)
+        # Le backend publié n'authentifie que par X-Device-Id : on l'envoie toujours, matricule en plus.
+        if self.device_secret and (self.device_id or self.device_matricule):
+            if self.device_id:
+                req.add_header("X-Device-Id", self.device_id)
+            if self.device_matricule:
+                req.add_header("X-Device-Matricule", self.device_matricule)
             req.add_header("X-Device-Secret", self.device_secret)
         if self.token:
             req.add_header("Authorization", f"Bearer {self.token}")
